@@ -466,6 +466,24 @@
     requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; });
     return thread;
   }
+  const hf = { query: '', token: '', repo: '', file: '', projector: '', models: [], files: [], status: '', busy: false };
+  function hfSend(type, data) {
+    hf.busy = true; hf.status = 'Working…'; render();
+    invoke('sidecar_send', { msg: { type, token: hf.token || undefined, ...data } }).catch(e => { hf.busy = false; hf.status = String(e); render(); });
+  }
+  function hfControls() {
+    const field = (key, placeholder, type = 'text') => el('input', { type, value: hf[key], placeholder, 'aria-label': placeholder, on: { input: e => { hf[key] = e.target.value; } } });
+    const button = (label, click, disabled = hf.busy) => el('button', { type: 'button', disabled, on: { click } }, label);
+    return el('details', { open: hf.busy || !!hf.repo || !!hf.models.length },
+      el('summary', {}, 'Hugging Face · Local AI'),
+      field('query', 'Search GGUF models'), field('token', 'Optional Hugging Face token', 'password'),
+      button('Search', () => hfSend('hf_search', { query: hf.query })),
+      ...hf.models.map(m => button(m.id, () => { hf.repo = m.id; hf.file = ''; hf.projector = ''; hfSend('hf_files', { repo: m.id }); })),
+      ...hf.files.map(f => button(f.name + (f.bytes ? ' · ' + (f.bytes/1e9).toFixed(2) + ' GB' : ''), () => { if (/mmproj/i.test(f.name)) hf.projector = f.name; else hf.file = f.name; render(); })),
+      el('p', {}, 'Model: ' + (hf.file || 'Not selected') + ' | Vision: ' + (hf.projector || 'Not selected')),
+      button('Download and activate', () => hfSend('hf_install', { repo: hf.repo, file: hf.file, projector: hf.projector }), hf.busy || !hf.file),
+      el('p', { role: 'status' }, hf.status));
+  }
   function home() {
     const mac = state.os === 'mac', disabled = state.busy || !!pending;
     const quick = (name, label, id = name, away = true, off = false) =>
@@ -475,6 +493,7 @@
       on: { input: (e) => { question = e.target.value; } } });
     return [
       el('div', { className: 'rg-hardware', textContent: state.hardware ? ('RAM: ' + (state.hardware.ram.usedMiB/1024).toFixed(1) + ' / ' + (state.hardware.ram.totalMiB/1024).toFixed(1) + ' GB' + (state.hardware.gpus || []).map(g => ' | ' + g.name + ': ' + (g.utilization ?? '—') + '% GPU, ' + (g.usedMiB ?? '—') + ' / ' + (g.totalMiB ?? '—') + ' MiB VRAM').join('')) : 'Hardware monitor: waiting for readings' }),
+      hfControls(),
       chatThread(),
       el('div', { className: 'composer' },
         el('div', { className: 'rg-robot', 'data-state': state.status.state, 'data-busy': String(!!state.busy), 'aria-hidden': 'true' },
@@ -1538,6 +1557,14 @@
       if (ui.arm && !document.querySelector(`[data-k="${CSS.escape(ui.arm)}"]`)) ui.arm = null;
       render(null, first);
       if (m.state.tab) show(m.state.tab, true); // opened for a reason (asked with nothing signed in: the Model page)
+    }
+    else if (m.kind === 'hf_result') {
+      if (m.models) { hf.models = m.models; hf.files = []; hf.repo = ''; }
+      if (m.files) hf.files = m.files;
+      hf.busy = !!m.progress;
+      hf.status = m.error || (m.installed ? 'Local model activated' : m.progress ? (m.progress.received / 1e6).toFixed(0) + ' MB downloaded' : 'Select a model or file');
+      if (m.installed || m.error) hf.token = '';
+      render();
     }
     else if (m.kind === 'asked') asked(m.id, m.error);
     else if (m.kind === 'note') note(m.text, m.bad, m.copy);
