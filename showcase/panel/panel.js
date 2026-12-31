@@ -437,7 +437,7 @@
     pending = null;
     if (tab === 'home') render('question');
     if (error) note(error, true);
-    else hide();
+    else if (tab !== 'home') hide();
   }
   function submitQuestion(e) {
     e.preventDefault();
@@ -451,6 +451,21 @@
     invoke('sidecar_send', { msg: { type: 'panel_ask', id, text } })
       .catch(() => asked(id, 'Could not send your question. Try again.'));
   }
+  function chatThread() {
+    const saved = localStorage.getItem('roamgpt.saveActivity') === 'yes';
+    const rows = (saved ? archiveActivity() : (state.recent || [])).filter(r => r.kind === 'ask' || r.kind === 'reply').slice().reverse();
+    const thread = el('div', { role: 'log', 'aria-label': 'Conversation', className: 'rg-thread' });
+    Object.assign(thread.style, { display: 'flex', flexDirection: 'column', gap: '12px', overflowY: 'auto', maxHeight: '48vh', padding: '12px 4px' });
+    for (const row of rows) {
+      const mine = row.kind === 'ask';
+      const bubble = el('div', { dir: 'auto', textContent: row.text });
+      Object.assign(bubble.style, { alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: '85%', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', padding: '10px 14px', borderRadius: '16px', background: mine ? 'rgba(100,175,255,.20)' : 'rgba(128,128,128,.12)' });
+      thread.append(el('span', { textContent: mine ? 'You' : 'RoamGPT', style: 'font-size:11px;opacity:.75;align-self:' + (mine ? 'flex-end' : 'flex-start') }), bubble);
+    }
+    if (!rows.length) thread.append(el('p', { textContent: 'Start a conversation with RoamGPT.' }));
+    requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; });
+    return thread;
+  }
   function home() {
     const mac = state.os === 'mac', disabled = state.busy || !!pending;
     const quick = (name, label, id = name, away = true, off = false) =>
@@ -459,6 +474,7 @@
       placeholder: state.busy ? state.status.text : `Ask ${state.name}…`, 'aria-label': `Ask ${state.name}`,
       on: { input: (e) => { question = e.target.value; } } });
     return [
+      chatThread(),
       el('div', { className: 'composer' },
         el('div', { className: 'rg-robot', 'data-state': state.status.state, 'data-busy': String(!!state.busy), 'aria-hidden': 'true' },
           el('span', { className: 'rg-antenna' }),
