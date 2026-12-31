@@ -1,3 +1,4 @@
+import { hardwareSnapshot } from './hardware-local.mjs';
 // Sidekick brain: a gg-agent Agent with tools whose calls drive the sidekick's animations.
 // Talks to the Tauri shell over stdio, one JSON object per line. stdout is the protocol, so all
 // logging goes to stderr. Auth is GG Coder's ~/.gg/auth.json, shared with the app and CLI.
@@ -2391,6 +2392,8 @@ function refreshPlan() {
 setInterval(() => { if (panelOpen) refreshPlan(); }, 15000).unref();
 
 let panelOpen = false, panelQueued = false, panelAt = 0;
+let hardware = null, hardwareBusy = false;
+setInterval(async () => { if (!panelOpen || hardwareBusy) return; hardwareBusy = true; try { hardware = await hardwareSnapshot(); panel(); } finally { hardwareBusy = false; } }, 5000).unref();
 function panel() {
   if (!panelOpen || panelQueued) return;
   panelQueued = true;
@@ -2444,6 +2447,7 @@ function panelState() {
         note: !on || !r ? '' : !r.ok ? downNote(x, r.reason) : r.models.length ? '' : noModelsNote(x, r.all, true) };
     }),
     loggingIn,
+    hardware,
     recent: activity.recent, recentActivity: config.recentActivity !== false,
     usage: today.requests ? today : null,
     usageHistory: usage.history(14),
