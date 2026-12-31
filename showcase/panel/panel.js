@@ -713,7 +713,7 @@
           : p.method === 'oauth' ? (p.key ? el('span', { className: 'links' }, signIn(p), addKey(p)) : signIn(p))
           : addKey(p)),
       p.method === 'key' || p.key ? keyForm(p.id, p.label, (key, kind) => send({ type: 'panel_key', provider: p.id, kind, key }), p.kinds) : null)),
-    { label: 'Accounts', pin: accounts.findIndex((p) => (p.server ? `models-${p.id}` : p.id) === ui.key) });
+    { label: 'Accounts', pin: accounts.findIndex((p) => (p.server ? [`models-${p.id}`, `local-key-${p.id}`].includes(ui.key) : p.id === ui.key)) });
     // Tabs, so each part fits the window: the model you talk to, hybrid models, subagents, backups and the accounts. The
     // middle three need a signed-in account; with none, the page opens on Accounts.
     const hybrid = hybridGroup(), crew = subagentGroup(), backups = fallbackGroup();
@@ -795,7 +795,7 @@
   // Model menu (not running, or none can see images). Ollama and LM Studio disconnect; added ones are removed.
   function serverRow(x) {
     const remove = armed(x.custom ? 'Remove' : 'Disconnect', 'Confirm', `local:remove:${x.id}`, `local:remove:${x.id}`, `${x.custom ? 'Remove' : 'Disconnect'} ${x.label}`);
-    const key = `models-${x.id}`, editing = ui.key === key;
+    const key = `models-${x.id}`, authKey = `local-key-${x.id}`, editing = ui.key === key || ui.key === authKey;
     const action = editing ? 'Cancel' : x.models?.length ? 'Edit models' : 'Add model';
     const models = x.custom && x.on ? link(action, () => toggleKey(key), { k: `addkey:${key}`, aria: `${action} for ${x.label}` }) : null;
     return el('li', { className: `acct${editing ? ' open' : ''}` },
@@ -803,8 +803,9 @@
         // An added server's address is in its name's tooltip, so every row stays one line.
         el('span', { className: 'acct-name' }, el('span', { className: 'acct-label', 'data-tip': x.baseUrl ?? null, tabIndex: x.baseUrl ? 0 : null, 'aria-describedby': x.baseUrl ? `addr-${x.id}` : null }, x.label, x.baseUrl ? el('span', { className: 'sr-only', id: `addr-${x.id}`, textContent: x.baseUrl }) : null),
           x.on ? el('span', { className: 'led on', role: 'img', 'aria-label': 'Connected', 'data-tip': 'Connected' }) : null),
-        el('span', { className: 'row-btns' }, x.custom ? el('span', { className: 'links' }, models ?? connect(x), editing ? null : remove) : x.on ? remove : connect(x))),
-      editing ? modelsForm(x, key) : x.note ? el('p', { className: 'empty note', textContent: x.note }) : null);
+        el('span', { className: 'row-btns' }, x.custom ? el('span', { className: 'links' }, models ?? connect(x), editing ? null : remove) : x.id === 'unsloth' ? el('span', { className: 'links' }, link(ui.key === authKey ? 'Cancel' : x.on ? 'Change key' : 'Connect', () => toggleKey(authKey), { k: `addkey:${authKey}`, aria: 'Unsloth API key' }), x.on && !editing ? remove : null) : x.on ? remove : connect(x))),
+      x.id === 'unsloth' ? keyForm(authKey, x.label, (key) => send({ type: 'panel_unsloth_key', key })) : null,
+      ui.key === key ? modelsForm(x, key) : x.note ? el('p', { className: 'empty note', textContent: x.note }) : null);
   }
   function modelsForm(x, key) {
     const input = el('input', { type: 'text', id: `key-${key}`, value: (x.models ?? []).join(', '), autocomplete: 'off',

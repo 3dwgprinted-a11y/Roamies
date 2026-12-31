@@ -162,7 +162,7 @@ export function noModelsNote(server, all, short = false) {
 
 /** Why a server that's connected isn't answering, in plain words. */
 export const downNote = (server, reason) => (/rejected the API key/.test(reason ?? '')
-  ? `${server.label} rejected the key. Remove it and add it again with the right key.`
+  ? server.id === 'unsloth' ? 'Unsloth rejected the key. Open Model → Accounts and enter the correct Unsloth API key.' : `${server.label} rejected the key. Remove it and add it again with the right key.`
   : `${server.label} isn't running${server.custom ? ` at ${server.baseUrl}` : ''}.`);
 
 /** What to tell the user when a server serves too small a context, else ''. */
