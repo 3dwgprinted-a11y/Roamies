@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { LOCAL_API_KEY_PLACEHOLDER, getAuthStorageKeys, getModel, getModelsForProvider, getSupportedThinkingLevels } from '@kenkaiiii/gg-core';
 import {
-  LMSTUDIO, MAX_SERVERS, MIN_CONTEXT, OLLAMA, OLLAMA_KEY, connectLocal, contextNote, downNote, forgetLocal, localModels, newServer, noModelsNote,
+  LMSTUDIO, UNSLOTH, MAX_SERVERS, MIN_CONTEXT, OLLAMA, OLLAMA_KEY, connectLocal, contextNote, downNote, forgetLocal, localModels, newServer, noModelsNote,
   serverFor, serverList, serverUrl, setAddedModels, syncLocal, toggleLocalThinking,
 } from '../local.mjs';
 
@@ -78,11 +78,11 @@ const mine = [
   { id: 'ollama', label: 'Fake', baseUrl: 'http://x/v1' }, { id: 'Bad/Id', label: 'x', baseUrl: 'http://x/v1' }, null, 'junk',
 ];
 const servers = serverList(mine);
-assert.deepEqual(servers.map((s) => s.id), ['ollama', 'lmstudio', 'gpu-box', 'llama']);
+assert.deepEqual(servers.map((s) => s.id), ['ollama', 'lmstudio', 'unsloth', 'gpu-box', 'llama']);
 assert.equal(LMSTUDIO.baseUrl, 'http://127.0.0.1:1234/v1');
-assert.deepEqual(servers[2], { id: 'gpu-box', label: 'GPU box', baseUrl: 'http://10.0.0.5:8000/v1', kind: 'custom', custom: true, supportsImages: true });
-assert.equal('supportsImages' in servers[3], false, "images off lets the server say (llama.cpp reports it), it doesn't force no");
-assert.deepEqual(serverList(undefined).map((s) => s.id), ['ollama', 'lmstudio']);
+assert.deepEqual(servers[3], { id: 'gpu-box', label: 'GPU box', baseUrl: 'http://10.0.0.5:8000/v1', kind: 'custom', custom: true, supportsImages: true });
+assert.equal('supportsImages' in servers[4], false, "images off lets the server say (llama.cpp reports it), it doesn't force no");
+assert.deepEqual(serverList(undefined).map((s) => s.id), ['ollama', 'lmstudio', 'unsloth']);
 assert.equal(serverFor(servers, 'local/gpu-box/Qwen/Qwen3-VL-32B').label, 'GPU box');
 assert.equal(serverFor(servers, 'claude-opus-5-5'), undefined);
 
@@ -115,7 +115,7 @@ const auth2 = {
   hasCredentials: async (k) => creds.has(k),
   setLocalEndpoint: async (...a) => stored.push(a),
 };
-const gpu = servers[2];
+const gpu = servers[3];
 const fake = (models) => async (e) => { seen.push([e.id, e.apiKey]); return { endpoint: e, reachable: true, models: models(e) }; };
 const vl = (id, o) => model(id, o);
 await connectLocal(auth2, gpu, { save: true, probe: fake(() => [vl('Qwen/Qwen3-VL-32B', { endpointId: 'gpu-box' })]) });
@@ -219,3 +219,10 @@ console.log('local: ok');
   assert.equal((await discover()).all, 0);
   assert.ok(!getModel(id));
 }
+
+assert.equal(UNSLOTH.baseUrl, 'http://127.0.0.1:8888/v1');
+const unslothResult = await connectLocal(auth, UNSLOTH, { save: true, probe: async endpoint => ({ endpoint, reachable: true, models: [model('vision-model', { endpointId: 'unsloth' })] }) });
+assert.equal(unslothResult.ok, true);
+assert.equal(unslothResult.models[0].id, 'local/unsloth/vision-model');
+assert.deepEqual(saved.at(-1), ['unsloth', UNSLOTH.baseUrl]);
+forgetLocal('unsloth');
