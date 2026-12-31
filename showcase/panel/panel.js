@@ -236,7 +236,28 @@
     }
   }
   // ---------------------------------------------------------------- header
+  function showPlanUsage() {
+    const data = state.planUsage;
+    $('plan-status').textContent = data == null ? 'Sign in with ChatGPT for Codex limits' : 'Codex limits';
+    for (const [key, title] of [['five', '5-hour'], ['week', 'Weekly']]) {
+      const entry = data?.[key];
+      const valid = Number.isFinite(entry?.used) && (!entry.reset || entry.reset * 1000 > Date.now());
+      const label = $('plan-' + key);
+      label.textContent = title + ' · ' + (valid ? entry.used + '% used' : 'Unavailable');
+      $('fill-' + key).style.width = (valid ? entry.used : 0) + '%';
+      if (valid && entry.reset) {
+        label.dataset.tip = 'Resets ' + new Date(entry.reset * 1000).toLocaleString();
+        label.tabIndex = 0;
+        label.setAttribute('aria-label', label.textContent + ', ' + label.dataset.tip);
+      } else {
+        delete label.dataset.tip;
+        label.removeAttribute('tabindex');
+        label.removeAttribute('aria-label');
+      }
+    }
+  }
   function head() {
+    showPlanUsage();
     const s = state.status;
     const now = $('now');
     now.dataset.state = s.state;

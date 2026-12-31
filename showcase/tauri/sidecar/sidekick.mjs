@@ -1852,6 +1852,7 @@ async function oauthLogin(provider, id = `l${++loginSeq}`) {
     // Claude Code keeps Claude's token itself (signInWithClaudeCode saved the marker).
     if (provider !== 'anthropic') await auth.setCredentials(dualAuthProvider(provider)?.oauthKey ?? provider, creds);
     await refreshAuth();
+    if (provider === 'openai') { planUsage.clear(); refreshPlan(); }
     if (!config.provider || !signedIn.get(config.provider)) { config.provider = null; ensureModel(); }
     agent = null;
     if (onboarding) { tell({ phase: 'done' }); obState(); }
@@ -1904,6 +1905,7 @@ async function signOut(provider) {
       if (provider === 'anthropic' && await auth.hasClaudeCodeLogin()) await signOutOfClaudeCode(auth);
       const plan = provider === 'openai' ? await auth.getCredentials(OPENAI_CHATGPT_KEY).catch(() => null) : null;
       for (const k of accountKeys(provider)) await auth.clearCredentials(k);
+      if (provider === 'openai') planUsage.clear();
       if (plan) revokeChatGPTSignIn(plan).catch(() => {});
     }
   } catch (e) {
@@ -2378,6 +2380,15 @@ function menu() {
 // ---------- panel ----------
 // The panel that opens from the menu bar or tray icon: what's going on, memory and settings. It asks for the
 // state when it opens and gets it again after each change, at most once per tick, only while it's open.
+import { planMonitor } from './plan-usage.mjs';
+const planUsage = planMonitor(
+  () => auth.resolveCredentials('openai', { storageKeys: [OPENAI_CHATGPT_KEY] }), panel);
+function refreshPlan() {
+  if (!oauthOn.get('openai')) planUsage.clear();
+  else if (panelOpen) void planUsage.refresh();
+}
+setInterval(() => { if (panelOpen) refreshPlan(); }, 15000).unref();
+
 let panelOpen = false, panelQueued = false, panelAt = 0;
 function panel() {
   if (!panelOpen || panelQueued) return;
@@ -2435,6 +2446,7 @@ function panelState() {
     recent: activity.recent, recentActivity: config.recentActivity !== false,
     usage: today.requests ? today : null,
     usageHistory: usage.history(14),
+    planUsage: oauthOn.get('openai') ? planUsage.snapshot() : null,
     usageTotals: { week: usage.total(7), month: usage.total(30) },
     facts: listFacts().slice().reverse().map((f) => ({ id: f.id, text: f.text })),
     jobs: listJobs().map(jobRow),
@@ -3081,7 +3093,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   try { m = JSON.parse(line); } catch { return; }
   if (m.type === 'menu') onMenu(m.id, m.via).catch((e) => console.error('menu', e));
   else if (m.type === 'panel_ask') panelAsk(m);
-  else if (m.type === 'panel_open') { panelOpen = true; panelAt = Date.now(); logLine('panel_open', {}); if (VOICE_OK) send({ type: 'voice_mics' }); Promise.all([refreshAuth(), signedIn.get('local') && syncLocal(), tts().local && speech.checkLocal()]).catch(() => {}).finally(() => { panel(); refreshCatalogs(); }); }
+  else if (m.type === 'panel_open') { panelOpen = true; panelAt = Date.now(); logLine('panel_open', {}); if (VOICE_OK) send({ type: 'voice_mics' }); Promise.all([refreshAuth(), signedIn.get('local') && syncLocal(), tts().local && speech.checkLocal()]).catch(() => {}).finally(() => { refreshPlan(); panel(); refreshCatalogs(); }); }
   else if (m.type === 'diagnostics') { shellInfo?.(m); shellInfo = null; }
   else if (m.type === 'panel_closed') { panelOpen = false; logLine('panel_closed', { why: String(m.why ?? ''), ms: Date.now() - panelAt }); }
   else if (m.type === 'panel_key' && typeof m.provider === 'string' && typeof m.key === 'string') {
