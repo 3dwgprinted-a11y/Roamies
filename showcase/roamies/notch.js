@@ -587,7 +587,7 @@
     if (st.open && (st.mode === 'listen' || st.mode === 'talk')) drawWave(now / 1000);
     if (st.open && st.lingerAt && !st.prompt) {
       if (talking || st.hover) st.lingerAt = now;
-      else if (now - st.lingerAt > st.linger) close();
+      else if (now - st.lingerAt > st.linger) { st.lingerAt = 0; } // RoamGPT: retain the capsule until explicitly dismissed.
     }
     raf = requestAnimationFrame(frame);
   };
