@@ -513,13 +513,35 @@
         el('div', { className: 'usage-cards' }, card('Input', tokens(u.input)), card('Output', tokens(u.out)),
           card('Cache hits', tokens(u.cacheRead)), card('Requests', String(u.requests)))));
   }
+  // Local, opt-in archive of the existing activity feed; never send it to a provider.
+  const archiveKey = 'roamgpt.activity.v1';
+  function savedActivity() {
+    try { return JSON.parse(localStorage.getItem(archiveKey) || '[]'); } catch { return []; }
+  }
+  function archiveActivity() {
+    if (state.recentActivity === false) return [];
+    const rows = [...(state.recent || []), ...savedActivity()];
+    const unique = new Map();
+    for (const row of rows) {
+      if (!row || typeof row.text !== 'string') continue;
+      const key = JSON.stringify([row.at, row.kind, row.text]);
+      if (!unique.has(key)) unique.set(key, row);
+    }
+    const result = [...unique.values()].slice(0, 500);
+    try { localStorage.setItem(archiveKey, JSON.stringify(result)); } catch {}
+    return result;
+  }
   function recentList() {
     const row = (r) => el('li', { className: `item ${r.kind}` },
       icon(r.kind === 'bad' ? 'bad' : r.kind === 'ask' ? 'ask' : 'abilities'),
       el('span', { className: 'text', dir: 'auto', textContent: r.kind === 'ask' ? `“${r.text}”` : r.text }),
       el('span', { className: 'meta', textContent: ago(r.at) }));
+    const save = localStorage.getItem('roamgpt.saveActivity') === 'yes';
+    const rows = save ? archiveActivity() : state.recent;
     return el('div', { className: 'feed' }, el('div', { className: 'ghead' }, el('h2', { textContent: 'Recent activity' })),
-      state.recent.length ? el('ul', { id: 'activity', className: 'list', tabIndex: 0, 'aria-label': 'Recent activity' }, state.recent.map(row))
+      btn(save ? 'Stop saving activity' : 'Save activity on this PC', () => { localStorage.setItem('roamgpt.saveActivity', save ? 'no' : 'yes'); if (save) localStorage.removeItem(archiveKey); render(); }),
+      save ? btn('Clear saved activity', () => { localStorage.removeItem(archiveKey); localStorage.setItem('roamgpt.saveActivity', 'no'); render(); }) : null,
+      rows.length ? el('ul', { id: 'activity', className: 'list', tabIndex: 0, 'aria-label': 'Recent activity' }, rows.map(row))
         : el('p', { className: 'empty', textContent: EMPTY }));
   }
 
