@@ -29,7 +29,16 @@ let t = 0;
 const a = createActivity({ max: 3, now: () => ++t });
 a.asked('what is on my calendar today and can you move the standup to 10am please, thanks so much buddy');
 assert.equal(a.recent[0].kind, 'ask');
-assert.ok(a.recent[0].text.length <= 80 && a.recent[0].text.endsWith('…'));
+assert.equal(a.recent[0].text, 'what is on my calendar today and can you move the standup to 10am please, thanks so much buddy');
+{
+  const chat = createActivity();
+  const reply = 'A complete assistant reply.\n' + 'More detail. '.repeat(20);
+  chat.replied(reply);
+  assert.equal(chat.recent[0].kind, 'reply');
+  assert.equal(chat.recent[0].text, reply);
+  chat.replied('   ');
+  assert.equal(chat.recent.length, 1);
+}
 assert.equal(a.start('1', 'web_search', {}), 'Searching the web');
 assert.equal(a.doing(), 'Searching the web');
 a.end('1', false);
