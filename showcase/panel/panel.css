@@ -564,3 +564,8 @@ body { font-family:system-ui,sans-serif; letter-spacing:normal; }
 #pane-home #activity .item svg { flex:0 0 16px; }
 #pane-home #activity .item .text { min-width:0; white-space:pre-wrap; overflow-wrap:anywhere; }
 #pane-home #activity .item .meta { flex:none; font-size:var(--t-small); color:var(--ink-3); }
+
+.rg-hardware { font-size: 11px; opacity: .8; padding: 8px; overflow-wrap: anywhere; }
+@keyframes rg-breathe { 50% { filter: drop-shadow(0 0 7px #70baff); transform: translateY(-2px); } }
+.rg-robot[data-busy="true"] { animation: rg-breathe 1.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .rg-robot { animation: none !important; } }
