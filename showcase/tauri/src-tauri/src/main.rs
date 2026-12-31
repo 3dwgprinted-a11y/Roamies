@@ -740,6 +740,19 @@ fn panel_hide(app: AppHandle) {
     hide_panel(&app, "panel");
 }
 
+/// Toggle the panel between its compact placement and native maximized size.
+#[tauri::command]
+fn panel_toggle_maximize(app: AppHandle) -> Result<bool, String> {
+    let w = app.get_webview_window(PANEL_LABEL).ok_or("Panel unavailable")?;
+    if w.is_maximized().map_err(|e| e.to_string())? {
+        w.unmaximize().map_err(|e| e.to_string())?;
+        Ok(false)
+    } else {
+        w.maximize().map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+}
+
 /// Closes the guide without the drop-in (the chat-only guide is done).
 #[tauri::command]
 fn guide_close(app: AppHandle) {
@@ -914,8 +927,8 @@ fn show_panel(app: &AppHandle, rect: Option<tauri::Rect>, toggle: bool) {
             let b = WebviewWindowBuilder::new(app, PANEL_LABEL, WebviewUrl::App("panel/index.html".into()))
                 .title("Roamies")
                 .inner_size(PANEL_W, PANEL_H)
-                .resizable(false)
-                .maximizable(false)
+                .resizable(true)
+                .maximizable(true)
                 .minimizable(false)
                 .decorations(false)
                 // macOS: the first click acts even while another app is active, instead of only activating Roamies.
@@ -940,7 +953,7 @@ fn show_panel(app: &AppHandle, rect: Option<tauri::Rect>, toggle: bool) {
                                 return;
                             }
                             *PANEL_BLURRED.lock().unwrap() = Some(Instant::now());
-                            hide_panel(&app2, "blur");
+                            if !app2.get_webview_window(PANEL_LABEL).and_then(|w| w.is_maximized().ok()).unwrap_or(false) { hide_panel(&app2, "blur"); }
                         }
                     });
                     w
@@ -2240,7 +2253,7 @@ fn main() {
         .manage(TalkChord(Mutex::new(vec!["control".into(), "option".into()])))
         .manage(VoiceModel(Mutex::new(None)))
         .manage(PermGuide(Mutex::new(None)))
-        .invoke_handler(tauri::generate_handler![buddy, ink_wait, set_hot, set_hit_rects, sidecar_send, set_typing, perm_status, perm_request, perm_guide, screen_check, open_settings, onboarding_finish, guide_close, panel_hide, panel_scale, esc_watch, relaunch, focus_guide, guide_aside, drag_window])
+        .invoke_handler(tauri::generate_handler![buddy, ink_wait, set_hot, set_hit_rects, sidecar_send, set_typing, perm_status, perm_request, perm_guide, screen_check, open_settings, onboarding_finish, guide_close, panel_hide, panel_toggle_maximize, panel_scale, esc_watch, relaunch, focus_guide, guide_aside, drag_window])
         .on_menu_event(|app, e| match e.id.as_ref() {
             "quit" => app.exit(0),
             "restart" => spawn_sidecar(app),
