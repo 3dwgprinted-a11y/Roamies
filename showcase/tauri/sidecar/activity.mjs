@@ -56,7 +56,8 @@ export function createActivity({ max = 12, now = () => Date.now(), keep = () => 
   return {
     recent,
     clear() { recent.length = 0; },
-    asked(text) { add('ask', short(text, 80)); },
+    asked(text) { add('ask', String(text)); },
+    replied(text) { if (String(text).trim()) add('reply', String(text)); },
     // A drawing handed part of the work on: said in the list like anything else it did.
     handoff(task) { add('did', `Handed off: ${short(task, 60)}`); },
     // A skill the learning pass kept, so nothing is learned silently.
