@@ -13,6 +13,24 @@
   // The scale the page really draws at (Windows' text size and zoom count too), so the window fits it (#215).
   let dprSent = 0;
   const sendScale = () => { if (TAURI && devicePixelRatio !== dprSent) { dprSent = devicePixelRatio; invoke('panel_scale', { dpr: dprSent }).catch(() => { dprSent = 0; }); } };
+  if (TAURI) {
+    const control = document.createElement('button');
+    control.type = 'button';
+    control.className = 'px btn ghost';
+    control.textContent = '□';
+    control.title = 'Maximize / restore';
+    control.setAttribute('aria-label', 'Maximize or restore window');
+    $('head-close').before(control);
+    control.addEventListener('click', async () => {
+      control.disabled = true;
+      try {
+        const maximized = await invoke('panel_toggle_maximize');
+        control.textContent = maximized ? '❐' : '□';
+        control.setAttribute('aria-label', maximized ? 'Restore window' : 'Maximize window');
+      } catch (error) { console.error('Window resize failed', error); }
+      finally { control.disabled = false; }
+    });
+  }
   sendScale();
   addEventListener('resize', sendScale);
   // An action from the menu's list. away: it happens on the desktop, so the panel steps aside first.
