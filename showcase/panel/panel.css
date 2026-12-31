@@ -547,3 +547,11 @@ body { font-family:system-ui,sans-serif; letter-spacing:normal; }
   #title,#head-update,.readiness { grid-area:auto; }
   .readiness { display:flex; flex-wrap:wrap; }
 }
+
+.rg-robot { position:relative; width:58px; height:58px; margin:4px auto 12px; border:2px solid #566575; border-radius:50%; display:grid; place-items:center; background:#252b33; }
+.rg-face { width:32px; height:24px; background:#121820; border:4px solid #dce4eb; border-radius:5px; display:flex; align-items:center; justify-content:center; gap:6px; }
+.rg-face i { width:5px; height:6px; background:#78c9ff; }
+.rg-antenna { position:absolute; width:3px; height:7px; background:#dce4eb; top:9px; left:calc(50% - 1px); }
+.rg-robot[data-busy="true"], .rg-robot[data-state="listening"], .rg-robot[data-state="speaking"] { border-color:#78c9ff; animation:rg-pulse 1.15s ease-in-out infinite; }
+@keyframes rg-pulse { 50% { box-shadow:0 0 0 5px #78c9ff33; } }
+@media(prefers-reduced-motion:reduce) { .rg-robot { animation:none!important; } }
