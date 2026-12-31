@@ -555,3 +555,12 @@ body { font-family:system-ui,sans-serif; letter-spacing:normal; }
 .rg-robot[data-busy="true"], .rg-robot[data-state="listening"], .rg-robot[data-state="speaking"] { border-color:#78c9ff; animation:rg-pulse 1.15s ease-in-out infinite; }
 @keyframes rg-pulse { 50% { box-shadow:0 0 0 5px #78c9ff33; } }
 @media(prefers-reduced-motion:reduce) { .rg-robot { animation:none!important; } }
+
+/* Mobile-style activity bubbles; activity is not yet a full chat transcript. */
+#pane-home #activity { display:flex; flex-direction:column; gap:10px; padding:8px 4px; }
+#pane-home #activity .item { display:flex; align-items:flex-start; align-self:flex-start; width:fit-content; max-width:88%; min-height:0; padding:10px 12px; border:0; border-radius:16px 16px 16px 4px; background:#303030; color:var(--ink); }
+#pane-home #activity .item.ask { align-self:flex-end; background:#3b4148; border-radius:16px 16px 4px 16px; }
+#pane-home #activity .item.bad { border:1px solid var(--danger); }
+#pane-home #activity .item svg { flex:0 0 16px; }
+#pane-home #activity .item .text { min-width:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+#pane-home #activity .item .meta { flex:none; font-size:var(--t-small); color:var(--ink-3); }
