@@ -474,6 +474,7 @@
       placeholder: state.busy ? state.status.text : `Ask ${state.name}…`, 'aria-label': `Ask ${state.name}`,
       on: { input: (e) => { question = e.target.value; } } });
     return [
+      el('div', { className: 'rg-hardware', textContent: state.hardware ? ('RAM: ' + (state.hardware.ram.usedMiB/1024).toFixed(1) + ' / ' + (state.hardware.ram.totalMiB/1024).toFixed(1) + ' GB' + (state.hardware.gpus || []).map(g => ' | ' + g.name + ': ' + (g.utilization ?? '—') + '% GPU, ' + (g.usedMiB ?? '—') + ' / ' + (g.totalMiB ?? '—') + ' MiB VRAM').join('')) : 'Hardware monitor: waiting for readings' }),
       chatThread(),
       el('div', { className: 'composer' },
         el('div', { className: 'rg-robot', 'data-state': state.status.state, 'data-busy': String(!!state.busy), 'aria-hidden': 'true' },
