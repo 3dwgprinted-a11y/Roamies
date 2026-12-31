@@ -421,6 +421,9 @@
       on: { input: (e) => { question = e.target.value; } } });
     return [
       el('div', { className: 'composer' },
+        el('div', { className: 'rg-robot', 'data-state': state.status.state, 'data-busy': String(!!state.busy), 'aria-hidden': 'true' },
+          el('span', { className: 'rg-antenna' }),
+          el('span', { className: 'rg-face' }, el('i'), el('i'))),
         el('form', { className: 'ask-box', on: { submit: submitQuestion } }, input,
           state.askKeys && !state.busy ? el('kbd', { textContent: state.askKeys, title: 'Tap anywhere to ask' }) : null,
           el('button', { className: 'px btn primary', type: 'submit', 'data-k': 'send', disabled,
