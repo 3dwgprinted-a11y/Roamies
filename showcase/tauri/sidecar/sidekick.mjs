@@ -1,3 +1,4 @@
+import { searchGGUF, modelFiles, downloadGGUF, startLlama } from './huggingface-local.mjs';
 import { hardwareSnapshot } from './hardware-local.mjs';
 // Sidekick brain: a gg-agent Agent with tools whose calls drive the sidekick's animations.
 // Talks to the Tauri shell over stdio, one JSON object per line. stdout is the protocol, so all
@@ -3097,6 +3098,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   let m;
   try { m = JSON.parse(line); } catch { return; }
   if (m.type === 'menu') onMenu(m.id, m.via).catch((e) => console.error('menu', e));
+  else if (m.type === 'hf_search' || m.type === 'hf_files' || m.type === 'hf_install') void managedHF(m);
   else if (m.type === 'panel_ask') panelAsk(m);
   else if (m.type === 'panel_open') { panelOpen = true; panelAt = Date.now(); logLine('panel_open', {}); if (VOICE_OK) send({ type: 'voice_mics' }); Promise.all([refreshAuth(), signedIn.get('local') && syncLocal(), tts().local && speech.checkLocal()]).catch(() => {}).finally(() => { refreshPlan(); panel(); refreshCatalogs(); }); }
   else if (m.type === 'diagnostics') { shellInfo?.(m); shellInfo = null; }
@@ -3330,4 +3332,44 @@ if (!config.onboarded) send({ type: 'onboarding' });
   const w = whatsNewOnStart({ seen: config.seenVersion, version: VERSION, onboarded: config.onboarded });
   if (w.seen !== config.seenVersion) { if (w.open) config.whatsNewFrom = w.from; config.seenVersion = w.seen; saveConfig(); }
   if (w.open) setTimeout(() => openPanel('whatsnew'), 2500);
+}
+
+let managedLlama = null, managedInstalling = false;
+async function managedHF(m) {
+  const emit = (data) => send({ type: 'panel', msg: { kind: 'hf_result', ...data } });
+  try {
+    if (m.type === 'hf_search') return emit({ models: await searchGGUF(m.query, m.token) });
+    if (m.type === 'hf_files') return emit({ files: await modelFiles(m.repo, m.token), repo: m.repo });
+    if (managedInstalling || busy) throw Error('Wait for the current request or installation to finish.');
+    managedInstalling = true;
+    try {
+      const directory = path.join(DATA_DIR, 'models');
+      const executable = process.env.ROAMGPT_LLAMA_SERVER || path.join(path.dirname(process.execPath), 'llama', 'llama-server.exe');
+      const model = await downloadGGUF({ id: m.repo, file: m.file, directory, token: m.token, progress: p => emit({ progress: p }) });
+      const projector = m.projector ? await downloadGGUF({ id: m.repo, file: m.projector, directory, token: m.token }) : undefined;
+      if (managedLlama) managedLlama.kill();
+      const hw = await hardwareSnapshot();
+      const child = startLlama({ executable, model, projector, gpuLayers: hw.gpus.length ? 99 : 0 });
+      managedLlama = child;
+      let failure = null;
+      child.on('error', e => { failure = e.message; });
+      child.stdout?.resume(); child.stderr?.resume();
+      const baseUrl = 'http://127.0.0.1:17891/v1';
+      let ready = false;
+      for (let i=0;i<120;i++) {
+        if (failure || child.exitCode !== null) throw Error(failure || 'Local engine exited');
+        try { const res = await fetch(baseUrl + '/models', { signal: AbortSignal.timeout(1000) }); if (res.ok) { ready = true; break; } } catch {}
+        await new Promise(resolve => setTimeout(resolve,1000));
+      }
+      if (!ready) throw Error('Local engine did not become ready');
+      let saved = (config.localServers || []).find(s => s.baseUrl === baseUrl);
+      if (!saved) { await addServer({ label: 'RoamGPT Local', baseUrl, images: !!projector }); saved = (config.localServers || []).find(s => s.baseUrl === baseUrl); }
+      if (!saved) throw Error('Local engine started but registration failed');
+      await connectServer(saved.id);
+      const selected = local.status.get(saved.id)?.models?.[0];
+      if (!selected) throw Error('Model does not advertise the vision and tool capabilities required for desktop control.');
+      config.provider = 'local'; config.model = selected.id; agent = null; saveConfig(); menu();
+      emit({ installed: true });
+    } finally { managedInstalling = false; }
+  } catch (e) { emit({ error: String(e.message || e) }); }
 }
