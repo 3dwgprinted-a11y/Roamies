@@ -68,7 +68,9 @@ assert.equal($('#activity'), null, 'activity is not on Home');
 refresh({ busy: true });
 assert.equal(document.activeElement, $('#question'));
 assert.equal($('#question'), composing, 'live refresh keeps the composing input mounted');
-assert.equal($('.ask-box button').disabled, true, 'controls still reflect the live state');
+assert.equal($('.ask-box button').disabled, false, 'stop remains available during a reply');
+assert.equal($('.ask-box button').getAttribute('aria-label'), 'Stop response');
+assert.equal($('.ask-box button').getAttribute('type'), 'button');
 assert.equal($('#question').selectionStart, 2);
 assert.equal($('.rg-voice').disabled, true, 'cannot start voice during a reply');
 refresh({ liveActive: true, busy: true });
@@ -87,7 +89,8 @@ refresh({ busy: true });
 assert.equal($('#activity').scrollTop, 53);
 $('#nav-home').click();
 assert.equal($('#question').value, 'my draft');
-assert.equal($('.ask-box button').disabled, true, 'navigation preserves the busy submission guard');
+assert.equal($('.ask-box button').disabled, false, 'navigation preserves the stop control');
+assert.equal($('.ask-box button').getAttribute('aria-label'), 'Stop response');
 submit();
 assert.equal(requests(), 0);
 refresh({ status: { state: 'off', text: 'Not signed in' }, model: null });
@@ -224,6 +227,7 @@ const replies = [], queued = [];
 const shell = {
   busy: false, queued: 0, managedInstalling: false, loggingIn: null, onboarding: false, barAsk: null,
   send: m => replies.push(m.msg), ensureModel: () => true, whereNow: noop,
+  isManaged: model => model === 'managed', config: { model: 'managed' },
   enqueue: text => queued.push(text), openPanel: noop, frontSoon: null,
 };
 const ask = vm.runInNewContext(`(${handler})`, shell);
@@ -238,7 +242,12 @@ assert.equal(replies.length, 5);
 assert.ok(replies.every(r => r.error));
 ask({ id: 3, text: '  hello  ' });
 assert.deepEqual(queued, ['hello']);
-assert.deepEqual({ ...replies.at(-1) }, { kind: 'asked', id: 3, error: null });
+assert.equal(shell.frontSoon, null, 'managed chat must not summon the cursor reply');
+shell.config.model = 'cloud';
+ask({ id: 4, text: 'cloud hello' });
+assert.ok(shell.frontSoon, 'cloud chat retains its existing front-window route');
+assert.deepEqual({ ...replies.at(-2) }, { kind: 'asked', id: 3, error: null });
+assert.deepEqual({ ...replies.at(-1) }, { kind: 'asked', id: 4, error: null });
 // #286: the native list is a transient GTK window, not a click outside the panel.
 const mainRs = read('../../src-tauri/src/main.rs'), linux = read('../../src-tauri/src/linux.rs');
 const blur = mainRs.match(/WindowEvent::Focused\(false\) = e \{([\s\S]*?)hide_panel\(&app2, "blur"\)/)[1];
