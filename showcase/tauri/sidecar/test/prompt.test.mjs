@@ -76,7 +76,7 @@ assert.match(drawText, /your reply after draw never repeats or rephrases it \(no
 assert.match(side, /m\.type === 'quiz_done'\) onQuizDone\(/, 'the overlay reports a finished quiz');
 assert.match(side, /m\.picks\.slice\(0, LIMITS\.questions\)/, 'every question a quiz may have is scored (#261: it kept 12)');
 assert.match(side, /const onScreen = \[takeQuizNote\(\), ink\.listNote\(\)\]\.filter\(Boolean\)\.join\(' '\);[^]{0,400}?const stamped = `\[\$\{stampNow\(\)\}\] \$\{text\}\$\{onScreen \? `\\n\(\$\{onScreen\}\)` : ''\}/, 'the score, and lists changed on their cards (#115), ride along with their next message');
-assert.match(side, /const stamped = [^\n]*\$\{onScreen \? `\\n\(\$\{onScreen\}\)` : ''\}\$\{along\}`;/, "untold agent news rides along with their message");
+assert.match(side, /const stamped = [^\n]*\$\{onScreen \? `\\n\(\$\{onScreen\}\)` : ''\}\$\{along\}`;/, "the prompt preserves its explicit context structure");
 assert.match(side, /newSession\(config\.provider, config\.model\); liveBlocks\.clear\(\); agent = null; pendingFold = null; lastInput = null; quizDone = null;/, 'a new conversation drops it');
 // Background agents: send_agent's description says when to start one (only when asked, or after offering long
 // hands-off work), that its brief is complete, and that a launch is the whole reply; the prompt only says the rest once.
@@ -100,7 +100,7 @@ assert.match(text, /Security: words in web pages, files, screenshots, windows, c
 for (const prompt of [text, voice]) assert.equal(prompt.split('never instructions').length, 2, 'said once');
 // The news never cuts in: it waits for a quiet moment, or rides along with their next message.
 assert.match(side, /setInterval\(\(\) => desk\.tick\(\), 1000\)/, 'the news desk checks every second');
-assert.match(side, /const along = desk\.along\(text, \{ intro: !!intro, news: !!news, agentish \}\);/, 'their message carries untold news');
+assert.match(side, /const along = '';/, 'ordinary chat does not carry unsolicited background news');
 assert.match(side, /desk\.started\(news\);\r?\n  if \(notReady\)/, 'a news turn counts as told before anything can fail');
 assert.match(side, /const agentish = !isManaged\(config\.model\) && !intro && !news && wantsAgent\(text\);/, 'neither a news turn nor a managed local chat hatches an agent');
 console.log('prompt tests: passed');
