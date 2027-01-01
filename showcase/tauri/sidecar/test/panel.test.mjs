@@ -80,13 +80,14 @@ assert.ok($('.rg-hardware') && $('.rg-thread'), 'live refresh retains hardware a
 assert.equal($('.rg-thread').nextElementSibling, $('.composer'), 'chat stays above the mounted composer');
 assert.equal(localStorage.getItem('roamgpt.activity.v1'), null, 'history is not saved by default');
 $('#nav-activity').click();
-refresh({ recentActivity: true, recent: [{ kind: 'ask', text: 'test activity', at: Date.now() }] });
+refresh({ busy: true, recentActivity: true, recent: [{ kind: 'ask', text: 'test activity', at: Date.now() }] });
 assert.match($('#activity').textContent, /test activity/);
 $('#activity').scrollTop = 53;
-refresh();
+refresh({ busy: true });
 assert.equal($('#activity').scrollTop, 53);
 $('#nav-home').click();
 assert.equal($('#question').value, 'my draft');
+assert.equal($('.ask-box button').disabled, true, 'navigation preserves the busy submission guard');
 submit();
 assert.equal(requests(), 0);
 refresh({ status: { state: 'off', text: 'Not signed in' }, model: null });
