@@ -28,3 +28,18 @@ test('hardware readings are in the header and the grey close button stays rightm
   assert.match(css,/#head-close \{[^}]*grid-column:5[^}]*background:#454545/);
   assert.match(css,/#head-close \{ grid-column:4; \}/);
 });
+test('mascot and appearance are absent but desktop assistance and voice controls remain', () => {
+  assert.doesNotMatch(html,/id="nav-appearance"|id="pane-appearance"/);
+  assert.doesNotMatch(js,/className: 'rg-robot'|appearance: appearancePage/);
+  assert.match(js,/hfControls\(\)/);
+  assert.match(js,/live-toggle/);
+  const desktop = readFileSync(new URL('../../../desktop.html', import.meta.url),'utf8');
+  const dither = readFileSync(new URL('../../../roamies/10-dither.js', import.meta.url),'utf8');
+  const host = readFileSync(new URL('../../../roamies/host.js', import.meta.url),'utf8');
+  assert.match(desktop,/window\.ROAMGPT_NO_MASCOT = true/);
+  assert.match(dither,/ghost: \(\) => !!window\.ROAMGPT_NO_MASCOT/);
+  assert.match(dither,/if \(window\.ROAMGPT_NO_MASCOT\) \{ plug\?\.over\?\.\(ctx, env\); return; \}/);
+  assert.match(host,/m.kind === 'hands'/);
+  assert.match(host,/m.kind === 'voice'/);
+  assert.match(host,/id: 'panel'/);
+});

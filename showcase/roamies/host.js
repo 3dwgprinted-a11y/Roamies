@@ -20,7 +20,7 @@
   const buddyGone = (ms) => { buddyOff = performance.now() + ms; Roamie.buddy.onEvent?.({ state: 'gone' }); };
   Roamie.buddy = {
     onEvent: null,
-    available: () => performance.now() > buddyOff,
+    available: () => !window.ROAMGPT_NO_MASCOT && performance.now() > buddyOff,
     show: (msg) => invoke('buddy', { msg: { ...msg, on: true } }).then((ok) => { if (!ok) buddyGone(10000); }, () => buddyGone(60000)),
     hide: () => invoke('buddy', { msg: { on: false } }).catch(() => {}),
   };
@@ -619,10 +619,11 @@
       return;
     }
     // Launch (and the relaunch after an update): the capsule says hi when it's on, else the Roamie waves by the cursor.
-    if (m.kind === 'greet') { if (notchOn()) N().hello(); else getAgent().act('wave'); return; }
+    if (m.kind === 'greet') { if (window.ROAMGPT_NO_MASCOT) return; if (notchOn()) N().hello(); else getAgent().act('wave'); return; }
     if (m.kind === 'intro') { if (capR()) N().say(m.text); else getAgent().intro(m.x, m.text); return; }
     if (m.kind === 'esc') { onEsc(); return; }
     if (m.kind === 'summon') {
+      if (window.ROAMGPT_NO_MASCOT) { send({ type: 'menu', id: 'panel' }); return; }
       // ⌃⌥S toggles; the menu's Show Sidekick only ever shows. With the capsule on, it's the capsule that comes out.
       if (notchOn()) {
         sendRoamieAway();
@@ -660,7 +661,7 @@
   // way out once the Roamie has gone). Cards left on screen have their own close button and don't hold Esc. The
   // reminders card does while it shows (it goes by itself in a few seconds).
   // A voice turn counts too: on macOS the sidekick steps away while the mic is on and until the answer shows.
-  const up = () => !!(getAgent()?.visible || responding || Roamie.notch?.active || ask || Roamie.panel?.isOpen || Roamie.ink?.playing || Roamie.ink?.loose || Roamie.ink?.reminding || hearing || waveTurn || Roamie.voiceOut?.playing());
+  const up = () => !!((window.ROAMGPT_NO_MASCOT ? getAgent()?.busy : getAgent()?.visible) || responding || Roamie.notch?.active || ask || Roamie.panel?.isOpen || Roamie.ink?.playing || Roamie.ink?.loose || Roamie.ink?.reminding || hearing || waveTurn || Roamie.voiceOut?.playing());
   function onEsc() {
     dropAutoListen();
     const a = getAgent();

@@ -428,7 +428,7 @@
 
   // Keep look changes in the avatar so the header doesn't reflow.
   // The same size and detail as the look tiles (fewer dots than that and the faces turn to noise).
-  const avatar = liveRoamie($('avatar'), 100, 74, { y: 0.55 });
+  const avatar = null; // No animated mascot in the RoamGPT panel.
   const seen = { look: null, update: null, opened: 0 };
   // Announce updates without duplicating the visible update button.
   function quip(text) { $('saying').textContent = text; }
@@ -603,9 +603,6 @@
     return [
       chatThread(),
       el('div', { className: 'composer' },
-        el('div', { className: 'rg-robot', 'data-state': state.status.state, 'data-busy': String(!!state.busy), 'aria-hidden': 'true' },
-          el('span', { className: 'rg-antenna' }),
-          el('span', { className: 'rg-face' }, el('i'), el('i'))),
         el('form', { className: 'ask-box', on: { submit: submitQuestion } }, input,
           state.askKeys && !state.busy ? el('kbd', { textContent: state.askKeys, title: 'Tap anywhere to ask' }) : null,
           el('button', { className: 'px btn primary', type: 'submit', 'data-k': 'send', disabled,
@@ -614,8 +611,7 @@
         el('div', { className: 'quick' },
           (state.snap ?? mac) ? quick('snap', 'Ask about an area') : null,
           quick('list', 'Show list'),
-          state.busy ? quick('stop', 'Stop', 'stop', false) : quick('plus', 'New chat', 'new', false, !state.canNew),
-          mac ? null : quick('screen', `Show ${state.name}`, 'show'))),
+          state.busy ? quick('stop', 'Stop', 'stop', false) : quick('plus', 'New chat', 'new', false, !state.canNew))),
       usageGroup(),
     ];
   }
@@ -1056,41 +1052,6 @@
         el('div', { className: 'keyform' }, field(`${ADD}-key`, 'key', 'API key (optional)', { type: 'password', max: 1000 }), btn('Save', save, { k: `save:${ADD}` })),
         toggle('Its models can see images', 'Most servers don\'t say, so tell me.', a.images, () => { a.images = !a.images; render(`img:${ADD}`); }, `img:${ADD}`)) : null);
   }
-  function appearancePage() {
-    const tabs = [['look', 'Look'], ['size', 'Size']], t = pageTab('appearance', tabs);
-    const head = el('div', { className: 'mhead' }, tabRow('Appearance', 'look-panel', tabs, t, (id) => { ui.tabs.appearance = id; }));
-    return [head, tabPanel('look-panel', t, t === 'look'
-      ? group(`Look: ${state.name}`, 'Each look has its own voice.', null, lookTiles())
-      : group('Size on screen', null, null, picks('Size', state.sizes, state.size, (x) => act(`size:${x}`), 'size', SIZE_TIPS)))];
-  }
-  // The looks as live tiles: each one's character, playing, at the size picked below. Kept between renders (a state update mustn't restart
-  // them); hovering or focusing one makes it wave; picking it makes it cheer.
-  const tiles = new Map();
-  function lookTiles() {
-    const g = tiles.get('_group') ?? el('div', { className: 'looks', role: 'radiogroup', 'aria-label': 'Look' });
-    tiles.set('_group', g);
-    g.replaceChildren(...state.looks.map(([id, name]) => {
-      let t = tiles.get(id);
-      if (!t) {
-        const cv = el('canvas', { 'aria-hidden': 'true' });
-        const b = el('button', { className: 'px looktile', type: 'button', role: 'radio', 'data-k': `look:${id}` }, cv, el('span', { className: 'name', textContent: name }));
-        const r = liveRoamie(cv, 104, 76, { look: id, y: 0.55, form: state.size });
-        t = { b, r, waved: 0 };
-        const wave = () => { if (r && Date.now() - t.waved > 3500) { t.waved = Date.now(); r.act('wave'); } };
-        b.addEventListener('pointerenter', wave);
-        b.addEventListener('focus', () => b.matches(':focus-visible') && wave());
-        b.addEventListener('click', () => { if (state.look !== id) { r?.act('hype'); act(`look:${id}`); } });
-        tiles.set(id, t);
-        r?.appear('crt');
-      }
-      t.r?.setForm(state.size);
-      const on = state.look === id;
-      t.b.setAttribute('aria-checked', String(on)); t.b.tabIndex = on ? 0 : -1;
-      t.b.dataset.tip = on ? `I'm ${name} now.` : `Switch me to ${name}, with ${name}'s own voice.`;
-      return t.b;
-    }));
-    return g;
-  }
   // VoiceStudio on this computer: whether it's ready (or exactly why not), its engine, the voice, and Check again.
   function studioRows() {
     const vs = state.studio ?? { checking: true };
@@ -1384,10 +1345,6 @@
       group('App preferences', null, null,
         toggle('Sound effects', null, state.sound, () => act('sound'), 'sound'),
         state.login ? toggle('Open at login', null, state.login.on, () => act('login'), 'login') : null,
-        state.notch != null ? group('Where I appear', null, null,
-          picks('Where I appear', [['off', 'Beside the cursor'], ['drop', 'Capsule'], ...(state.notchReal ? [['spread', 'Notch']] : [])], state.notch, (x) => act(`notch_${x}`), 'notch',
-            { off: 'I follow your cursor.', spread: 'I expand sideways from the notch.', drop: state.notchReal ? 'I drop down from the notch.' : 'I appear at the top of the screen.' })) : null,
-        state.gameMode != null ? toggle('Game mode', 'I move to the edge in fullscreen games.', state.gameMode, () => act('gamemode'), 'gamemode') : null,
       ),
       group('Permissions', null, null,
         toggle('Allow file edits and commands', null, state.actions, () => act('actions'), 'actions'),
@@ -1413,19 +1370,7 @@
     ['TikTok', '@ggkenkai', 'https://www.tiktok.com/@ggkenkai', "Open Ken Kai's TikTok"],
     ['Source code', 'Open source under AGPL-3.0', 'https://github.com/KenKaiii/Roamies', 'Open the Roamies source code on GitHub'],
   ];
-  let ken = null;
-  function maker() {
-    if (!ken) {
-      const cv = el('canvas', { 'aria-hidden': 'true' });
-      const r = liveRoamie(cv, 100, 74, { look: 'ken', y: 0.55 });
-      const card = el('div', { className: 'maker' }, cv, el('span', {}, 'Ken Kai', el('small', { textContent: 'Creator of Roamies' })));
-      let waved = 0;
-      card.addEventListener('pointerenter', () => { if (r && Date.now() - waved > 3500) { waved = Date.now(); r.act('wave'); } });
-      r?.appear('crt');
-      ken = card;
-    }
-    return ken;
-  }
+  function maker() { return el('div', { className: 'maker' }, el('span', {}, 'Ken Kai', el('small', { textContent: 'Creator of Roamies' }))); }
   function aboutPage() {
     return [
       group('Help', null, null,
@@ -1481,7 +1426,7 @@
   }
 
   // ---------------------------------------------------------------- render
-  const PANES = { home, memory, abilities: abilitiesPage, model: modelPage, appearance: appearancePage, speaking: speakingPage, listening: listeningPage, shortcuts: shortcutsPage, general: generalPage, activity: activityPage };
+  const PANES = { home, memory, abilities: abilitiesPage, model: modelPage, speaking: speakingPage, listening: listeningPage, shortcuts: shortcutsPage, general: generalPage, activity: activityPage };
   // focusKey: what to focus after (a data-k, or an element id); otherwise whatever had focus keeps it.
   function render(focusKey, animate = false) {
     if (!state) return;
@@ -1516,8 +1461,6 @@
       // Refresh both sides without detaching the focused input.
       while (mounted.previousElementSibling) mounted.previousElementSibling.remove();
       mounted.before(...content.slice(0, composerIndex));
-      const robot = mounted.querySelector('.rg-robot');
-      if (robot) robot.replaceWith(composer.querySelector('.rg-robot'));
       active.placeholder = input.placeholder;
       active.setAttribute('aria-label', input.getAttribute('aria-label'));
       const updateAfter = (node, ...siblings) => {
@@ -1574,6 +1517,7 @@
   const navi = (t) => $(`nav-${t}`);
   function show(name, focus = false) {
     // Legacy shell links still work, but About and What's New are no longer sidebar pages.
+    if (name === 'appearance') name = 'general';
     if (name === 'about' || name === 'whatsnew') { ui.tabs.general = name; name = 'general'; focus = true; }
     else if (name === 'general') { delete ui.tabs.general; focus = true; }
     // Pages that became Abilities tabs (and Memory's old Skills tab) open that tab.

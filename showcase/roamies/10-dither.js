@@ -628,7 +628,7 @@
         get form() { return form; },
         // The user's size. While a drawing holds it as its cursor, it changes back to this one when it's let go.
         setForm(f) { userForm = ['small', 'cursor'].includes(f) ? f : 'default'; if (!plug?.ghost?.()) swapForm(userForm); },
-        ghost: () => !!plug?.ghost?.(),
+        ghost: () => !!window.ROAMGPT_NO_MASCOT || !!plug?.ghost?.(),
         morph,
         get look() { return look; },
         setLook(l) { look = pickLook(l); jst.spin = 0; jst.tail = null; },
@@ -760,6 +760,11 @@
         // light up frame after frame, and draw() slides the finished layer the rest of the way. Drawing it at the
         // exact spot instead re-picks the dots every frame, which reads as shimmer.
         prepare(env) {
+          // Keep approval bubbles, text and task tags; do not paint the roaming character or reserve its area.
+          if (window.ROAMGPT_NO_MASCOT) {
+            const ext = plug?.extent?.();
+            return ext ? { x0: ext[0] - 24, y0: ext[1] - 24, x1: ext[2] + 24, y1: ext[3] + 24, sig: NaN } : null;
+          }
           const sn = glideSnap();
           if (!sn) { tox = toy = 0; return this.paint(env); }
           tox = sn.cx; toy = sn.cy;
@@ -926,6 +931,7 @@
           return { x0: rect[0] * P - P, y0: rect[1] * P - P, x1: rect[2] * P + P, y1: rect[3] * P + P, sig };
         },
         draw(ctx, env) {
+          if (window.ROAMGPT_NO_MASCOT) { plug?.over?.(ctx, env); return; }
           if (!ready) this.prepare(env);
           // Reset even when there was nothing to show, or callers that only call draw() never paint again.
           const had = ready; ready = false;
