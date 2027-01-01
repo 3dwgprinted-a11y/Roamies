@@ -1,19 +1,19 @@
 name: JustGPT Beta Windows x64
 on:
   push:
-    branches: [RoamGPT-beta2]
+    branches: [RoamGPT-beta2, JustGPT-next]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: roamgpt-beta2-windows
+  group: justgpt-windows-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   installer:
-    if: github.ref == 'refs/heads/RoamGPT-beta2'
+    if: github.ref == 'refs/heads/RoamGPT-beta2' || github.ref == 'refs/heads/JustGPT-next'
     runs-on: windows-latest
     timeout-minutes: 90
     defaults:
