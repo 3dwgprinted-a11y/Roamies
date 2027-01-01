@@ -335,11 +335,11 @@
     const u = state.update, b = $('head-update'), v = u.available;
     const fresh = u.result?.ok && Date.now() - (u.result.at ?? 0) < FRESH;
     const [label, aria, kind, off] =
-      u.done ? ['Done', `Roamies ${u.done} is installed. Restarting`, 'ghost', true]
-      : u.installing ? ['Updating…', `Installing Roamies ${v}`, 'ghost', true]
-      : v ? (u.page ? [`Get ${v}`, `Open the download page for Roamies ${v}`, 'primary', false] : [`Update to ${v}`, `Install Roamies ${v} and restart`, 'primary', false])
+      u.done ? ['Done', `JustGPT ${u.done} is installed. Restarting`, 'ghost', true]
+      : u.installing ? ['Updating…', `Installing JustGPT ${v}`, 'ghost', true]
+      : v ? (u.page ? [`Get ${v}`, `Open the download page for JustGPT ${v}`, 'primary', false] : [`Update to ${v}`, `Install JustGPT ${v} and restart`, 'primary', false])
       : u.checking ? ['Checking…', 'Checking for updates', 'ghost', true]
-      : fresh ? ['Up to date', `Roamies ${state.version} is up to date`, 'ghost', true]
+      : fresh ? ['Up to date', `JustGPT ${state.version} is up to date`, 'ghost', true]
       : u.result ? ['Check again', "Couldn't check for updates. Check again", 'ghost', false]
       : ['Check for updates', 'Check for updates', 'ghost', false];
     b.hidden = false; b.disabled = off;
@@ -356,10 +356,10 @@
   // Quit asks first: the first press turns it into Confirm for 4 s, the second quits.
   const quitB = $('head-quit');
   let quitTimer = 0;
-  const unarmQuit = () => { clearTimeout(quitTimer); quitB.setAttribute('aria-pressed', 'false'); quitB.setAttribute('aria-label', 'Quit Roamies'); };
+  const unarmQuit = () => { clearTimeout(quitTimer); quitB.setAttribute('aria-pressed', 'false'); quitB.setAttribute('aria-label', 'Quit JustGPT'); };
   quitB.addEventListener('click', () => {
     if (quitB.getAttribute('aria-pressed') === 'true') { unarmQuit(); act('quit'); return; }
-    quitB.setAttribute('aria-pressed', 'true'); quitB.setAttribute('aria-label', 'Confirm: quit Roamies');
+    quitB.setAttribute('aria-pressed', 'true'); quitB.setAttribute('aria-label', 'Confirm: quit JustGPT');
     quitTimer = setTimeout(unarmQuit, 4000);
   });
   const closeB = $('head-close');
@@ -442,7 +442,7 @@
 
   // Keep look changes in the avatar so the header doesn't reflow.
   // The same size and detail as the look tiles (fewer dots than that and the faces turn to noise).
-  const avatar = null; // No animated mascot in the RoamGPT panel.
+  const avatar = null; // No animated mascot in the JustGPT panel.
   const seen = { look: null, update: null, opened: 0 };
   // Announce updates without duplicating the visible update button.
   function quip(text) { $('saying').textContent = text; }
@@ -453,7 +453,7 @@
     if (seen.look && state.look !== seen.look) avatar.act('wave');
     avatar.setForm(state.size);
     if (state.update.available && state.update.available !== seen.update && seen.look) {
-      avatar.act('hype'); quip(`Roamies ${state.update.available} is here!`);
+      avatar.act('hype'); quip(`JustGPT ${state.update.available} is here!`);
     }
     seen.look = state.look; seen.update = state.update.available;
   }
@@ -490,11 +490,11 @@
       const mine = row.kind === 'ask';
       const bubble = el('div', { dir: 'auto', textContent: row.text });
       Object.assign(bubble.style, { alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: '85%', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', padding: '10px 14px', borderRadius: '16px', background: mine ? 'rgba(100,175,255,.20)' : 'rgba(128,128,128,.12)' });
-      const author = el('span', { textContent: mine ? 'You' : 'RoamGPT' });
+      const author = el('span', { textContent: mine ? 'You' : 'JustGPT' });
       Object.assign(author.style, { fontSize: '11px', opacity: '.75', alignSelf: mine ? 'flex-end' : 'flex-start' });
       thread.append(author, bubble);
     }
-    if (!rows.length) thread.append(el('p', { textContent: 'Start a conversation with RoamGPT.' }));
+    if (!rows.length) thread.append(el('p', { textContent: 'Start a conversation with JustGPT.' }));
     requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; });
     return thread;
   }
@@ -572,7 +572,7 @@
         el('div', { className: 'row-btns rg-hf-actions' }, button(m.active && state.model?.id === m.id ? 'Loaded' : 'Load', () => hfSend('hf_load', { key: m.key }), blocked || state.managedAvailable === false || (m.active && state.model?.id === m.id)),
           button('Open folder', () => hfSend('hf_open_folder', { key: m.key })),
           button('Remove', () => {
-            if (window.confirm(m.localPath ? 'Remove from RoamGPT? The original file will be kept.' : 'Remove this downloaded model from your PC?')) hfSend('hf_remove', { key: m.key });
+            if (window.confirm(m.localPath ? 'Remove from JustGPT? The original file will be kept.' : 'Remove this downloaded model from your PC?')) hfSend('hf_remove', { key: m.key });
           })))) : el('p', { className: 'why' }, 'No models installed yet.'),
       el('p', { className: 'why' }, 'This beta supports single-file GGUF text chat; screen tools and vision are not enabled for local models.'));
   }
@@ -930,7 +930,7 @@
         // Connected: a lit dot by the name, its word in a tooltip (and for screen readers).
         el('span', { className: 'acct-name' }, p.label, p.on ? el('span', { className: 'led on', role: 'img', 'aria-label': p.method === 'local' ? 'Connected' : 'Signed in', 'data-tip': p.method === 'local' ? 'Connected' : 'Signed in' }) : null),
         p.on ? el('span', { className: 'links' },
-          ui.key === p.id ? null : armed(p.signedIn && !p.keySaved ? 'Sign out' : 'Remove', 'Confirm', `signout:${p.id}`, `signout:${p.id}`, `Remove ${p.label} from Roamies`),
+          ui.key === p.id ? null : armed(p.signedIn && !p.keySaved ? 'Sign out' : 'Remove', 'Confirm', `signout:${p.id}`, `signout:${p.id}`, `Remove ${p.label} from JustGPT`),
           p.key ? changeKey(p) : null)
           : state.loggingIn === p.id ? el('span', { className: 'waiting', textContent: 'Signing in…' })
           : p.method === 'oauth' ? (p.key ? el('span', { className: 'links' }, signIn(p), addKey(p)) : signIn(p))
@@ -1683,7 +1683,7 @@
 
   // ---------------------------------------------------------------- browser preview
   function preview() {
-    document.title = 'Roamies panel (preview with sample data)';
+    document.title = 'JustGPT panel (preview with sample data)';
     const at = Date.now(), q = new URLSearchParams(location.search);
     const CLAUDE_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
     const s = {
@@ -1721,7 +1721,7 @@
       usageHistory: [8, 0, 12, 41, 27, 5, 0, 19, 64, 38, 22, 0, 47, 31].map((k, i) => ({ day: new Date(at - (13 - i) * 864e5).toLocaleDateString('en-CA'), tokens: k * 1000, requests: Math.round(k / 2) })),
       usageTotals: { week: { tokens: 1_420_000, requests: 141 }, month: { tokens: 2_310_000, requests: 230 } },
       trustAll: false,
-      facts: [{ id: 'f1', text: 'Prefers short answers in the morning' }, { id: 'f2', text: 'Working on the Roamies 1.0 launch, due end of month' }, { id: 'f3', text: 'Has a cat called Miso' }],
+      facts: [{ id: 'f1', text: 'Prefers short answers in the morning' }, { id: 'f2', text: 'Working on the JustGPT 1.0 launch, due end of month' }, { id: 'f3', text: 'Has a cat called Miso' }],
       commitments: [{ id: 'c1', text: 'Send the launch email', when: 'Fri 7 Nov, 10:00', overdue: false }, { id: 'c2', text: 'Book the dentist', when: 'Mon 3 Nov, 09:00', overdue: true }],
       jobs: [{ id: 'j1a2b3c', title: 'Tech news', paused: false, next: 'Thu 6 Nov, 08:00', repeat: 'weekdays', last: 'Last: Summed up 6 stories on AI chips and a Mac update', bad: false },
         { id: 'j4d5e6f', title: 'Tidy Downloads', paused: true, next: 'Paused', repeat: 'Fri', last: "Didn't run: Allow File Edits & Commands is off", bad: true }],

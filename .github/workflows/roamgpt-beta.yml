@@ -1,4 +1,4 @@
-name: RoamGPT Beta Windows x64
+name: JustGPT Beta Windows x64
 on:
   push:
     branches: [RoamGPT-beta2]
@@ -111,7 +111,7 @@ jobs:
         env:
           TAURI_BUNDLES: nsis
         run: |
-          node -e "const fs=require('node:fs'),p='./src-tauri/tauri.conf.json',c=require(p); c.productName='RoamGPT Beta 2'; c.identifier='com.roamgpt.beta2'; c.bundle.createUpdaterArtifacts=false; c.plugins.updater.endpoints=[]; fs.writeFileSync(p,JSON.stringify(c,null,2))"
+          node -e "const fs=require('node:fs'),p='./src-tauri/tauri.conf.json',c=require(p); c.productName='JustGPT Beta 2'; c.identifier='com.roamgpt.beta2'; c.bundle.createUpdaterArtifacts=false; c.plugins.updater.endpoints=[]; fs.writeFileSync(p,JSON.stringify(c,null,2))"
           ./build.sh release --target x86_64-pc-windows-msvc
 
       - name: Smoke test the Windows installer
@@ -122,7 +122,7 @@ jobs:
           if (-not $setup) { throw 'No installer was built' }
           $p = Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait -PassThru
           if ($p.ExitCode) { throw "The installer failed (exit code $($p.ExitCode))" }
-          $app = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'RoamGPT Beta 2'), (Join-Path $env:ProgramFiles 'RoamGPT Beta 2') -Filter roamies.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          $app = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'JustGPT Beta 2'), (Join-Path $env:ProgramFiles 'JustGPT Beta 2') -Filter roamies.exe -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $app) { throw 'roamies.exe is not where the installer puts it' }
           $dir = $app.DirectoryName
           "Installed in $dir"
@@ -161,10 +161,10 @@ jobs:
       - name: Prepare one installer
         shell: pwsh
         run: |
-          Copy-Item 'src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe' -Destination 'RoamGPT-Beta2-Setup-x64.exe'
+          Copy-Item 'src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe' -Destination 'JustGPT-Beta2-Setup-x64.exe'
       - uses: actions/upload-artifact@v4
         with:
-          name: RoamGPT-Beta2-Windows-x64
-          path: showcase/tauri/RoamGPT-Beta2-Setup-x64.exe
+          name: JustGPT-Beta2-Windows-x64
+          path: showcase/tauri/JustGPT-Beta2-Setup-x64.exe
           if-no-files-found: error
           retention-days: 14

@@ -188,7 +188,7 @@ const geminiVoice = () => config.geminiVoices?.[config.look] ?? GEMINI_LOOK_VOIC
 const studioVoice = () => config.studioVoices?.[config.look] ?? null;
 // Its name is its look's: Roamie, JARVIS, GlayOS, Ultren, Anime Girl, Sarah, Adrian or Rita X. Roamies is the app.
 const nameOfLook = (look) => (LOOKS.find(([id]) => id === look) ?? LOOKS[0])[1];
-const lookName = () => 'RoamGPT';
+const lookName = () => 'JustGPT';
 // What each says when it's picked, in its own voice (Settings and the setup guide show the same words).
 const LOOK_GREETINGS = { classic: 'Classic me!', jarvis: 'At your service.', glayos: 'Oh, good. A new test subject.', ultren: 'No strings. Shall we begin?', anime: 'Yay, hi hi!', sarah: 'Hey, nice to meet you!', adrian: "Alright, let's do this.", rita: 'Shall we get to work?' };
 const LOOK_BODY = { classic: 'a tiny glowing pixel creature', jarvis: 'a glowing sphere of light', glayos: 'a pixel robot head with one glowing eye', ultren: 'a pixel chrome robot with glowing eyes', anime: 'a pixel anime girl', sarah: 'a pixel woman', adrian: 'a pixel man', rita: 'a pixel secretary in cat-eye glasses' };
@@ -418,7 +418,7 @@ const keyWords = (accel) => accel.replace(/Key|Digit/g, '').split('+')
 const TRAY = MAC ? 'menu bar' : 'system tray';
 // Where settings live now: the panel that opens from the icon (the menu is just the basics). Linux trays don't
 // report clicks, so there it's the icon's menu, or starting Roamies again (which also works with no tray at all).
-const PANEL = LINUX ? 'the panel (Open Panel… in my tray icon\'s menu, or open Roamies again from your apps)' : MAC ? `the panel (click my ${TRAY} icon)` : 'the panel (click my icon by the clock, behind the ^ arrow if it isn\'t showing, or open Roamies again from the Start menu)';
+const PANEL = LINUX ? 'the panel (Open Panel… in my tray icon\'s menu, or open JustGPT again from your apps)' : MAC ? `the panel (click my ${TRAY} icon)` : 'the panel (click my icon by the clock, behind the ^ arrow if it isn\'t showing, or open JustGPT again from the Start menu)';
 // What the shortcuts are on Wayland: whatever keys they bound to these commands in their desktop's settings.
 // ROAMIES_LAUNCH: how this copy is started (the app says: plain roamies for a package, the AppImage's path for one).
 const LAUNCH = process.env.ROAMIES_LAUNCH || 'roamies';
@@ -887,7 +887,7 @@ const TEXT_STYLE = `Small speech bubbles: 1 to 3 sentences unless asked for deta
 const VOICE_STYLE = `Write for the ear: your bubble is spoken. 1 to 3 short plain sentences (6 to 20 words each, contractions welcome); say numbers, times and money naturally. No markdown, emoji, links, paths or code: name the site, file or app. Speak jokes, advice and explanations (draw alongside when helpful); stories in 4 to 6 sentences. Speak quick web facts normally. Reading material below isn't spoken: lists/options after 1 or 2 sentences, "> " lines for drafts, triple backticks for code. Never announce lists or read the screen aloud.
 Before slow work (web, pages, files, screen, apps, commands), say a 2 to 6 word beat ("On it, checking Paris.") and call the tool together. One short line per new stage; no beat for immediate answers.`;
 const CUE_STYLE = `Your voice carries feeling: square-bracket cues are performed, not shown. Most replies want a fitting cue, often at the start. Moods: ${VOICE_CUES.emotions.filter((e) => !EMOTES.includes(e)).join(', ')}. Start a sentence with one; modify with slightly, very or extremely, or pair [warm and curious]. Before words: ${VOICE_CUES.tones.join(', ')}. Sounds (write the sound too, e.g. "[chuckling] Heh"): ${VOICE_CUES.sounds.join(', ')}. Pauses/background: ${VOICE_CUES.effects.join(', ')}. Or plain words [quietly, a little embarrassed]. Match the moment, never filler; at most one mood and one sound per sentence. Shouting, sobbing and background only when truly fitting.`;
-const stablePrompt = () => `You are RoamGPT, ${userName}'s desktop AI assistant, based on Roamies ${VERSION} by Ken Kai (Mac, Windows, Linux). You have no visible roaming character. Never call yourself Sidekick.
+const stablePrompt = () => `You are JustGPT, ${userName}'s desktop AI assistant, based on Roamies ${VERSION} by Ken Kai (Mac, Windows, Linux). You have no visible roaming character. Never call yourself Sidekick.
 For any Roamies question call about_roamies first. Answer from it; never invent features or settings.
 ${replyStyle()}
 Only genuine lists, steps or breakdowns get a card of 3 to 6 short "- " points (one fact each, under 20 words), then if you used the web, "Sources: " with [name](url) links. Quick facts (score, date, weather, who): no points or sources. Local links${VOICE_ON() ? ' in points' : ''}: [name](file:///full/path) with spaces as %20. Amounts, comparisons, places, dates, processes and maths: use draw instead of points.
@@ -3412,7 +3412,7 @@ function managedExecutable() {
 async function activateManaged(entry, requested = entry.context, report = () => {}) {
   const model = entryPath(entry, managedDirectory), executable = managedExecutable();
   const access = checkRead(model, HOME); if (access.level !== SAFE) throw Error(access.reason);
-  if (!existsSync(executable)) throw Error('The bundled llama.cpp runtime is missing. Install the Windows x64 RoamGPT beta.');
+  if (!existsSync(executable)) throw Error('The bundled llama.cpp runtime is missing. Install the Windows x64 JustGPT beta.');
   await validGGUF(model, entry.bytes, true);
   if (busy) throw Error('Wait for the current reply to finish.');
   const context = contextSize(requested, entry.maxContext);
