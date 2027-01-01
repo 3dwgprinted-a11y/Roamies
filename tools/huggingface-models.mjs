@@ -18,14 +18,15 @@ export async function searchGGUF(query, limit = 20) {
   url.searchParams.set('search', query);
   url.searchParams.set('limit', String(Math.min(Math.max(limit, 1), 100)));
   url.searchParams.set('sort', 'downloads');
+  url.searchParams.set('filter', 'gguf');
   const models = await getJson(url);
-  return models.filter(m => !m.private && !m.gated).map(m => ({
+  return models.filter(m => !m.private && !m.gated && (m.tags ?? []).some(t => t.toLowerCase() === 'gguf' || t.toLowerCase() === 'library:gguf')).map(m => ({
     id: m.id, downloads: m.downloads ?? 0, likes: m.likes ?? 0
   }));
 }
 export async function listGGUF(repoId) {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repoId)) throw new Error('Invalid repository ID');
-  const info = await getJson(`${API}/api/models/${repoId}`);
+  const info = await getJson(`${API}/api/models/${repoId}?blobs=true`);
   if (info.gated || info.private) throw new Error('Model requires access or authentication');
   return (info.siblings ?? []).filter(f => f.rfilename.toLowerCase().endsWith('.gguf'))
     .map(f => ({ filename: f.rfilename, size: f.size ?? null }));
