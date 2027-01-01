@@ -3393,7 +3393,7 @@ if (!config.onboarded) send({ type: 'onboarding' });
 {
   const w = whatsNewOnStart({ seen: config.seenVersion, version: VERSION, onboarded: config.onboarded });
   if (w.seen !== config.seenVersion) { if (w.open) config.whatsNewFrom = w.from; config.seenVersion = w.seen; saveConfig(); }
-  if (w.open) setTimeout(() => openPanel('whatsnew'), 2500);
+  // Keep release history available in General without opening a separate What's New page.
 }
 
 async function stopManaged() {

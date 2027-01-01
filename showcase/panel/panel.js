@@ -16,6 +16,7 @@
   if (TAURI) {
     const control = document.createElement('button');
     control.type = 'button';
+    control.id = 'head-maximize';
     control.className = 'px btn ghost';
     control.textContent = '□';
     control.title = 'Maximize / restore';
@@ -277,6 +278,20 @@
   }
   function head() {
     showPlanUsage();
+    const hardware = state.hardware;
+    const stats = $('header-hardware');
+    const fmt = value => Number.isFinite(value) ? (value / 1024).toFixed(1) : '—';
+    const ram = hardware?.ram;
+    const gpus = hardware?.gpus || [];
+    const cells = [
+      el('span', { className: 'rg-stat', title: 'System RAM used / total' }, el('b', {}, 'RAM'), ram ? fmt(ram.usedMiB) + '/' + fmt(ram.totalMiB) + ' GB' : '—'),
+      ...(!gpus.length ? [el('span', { className: 'rg-stat' }, el('b', {}, 'GPU'), '—'), el('span', { className: 'rg-stat' }, el('b', {}, 'VRAM'), '—')] :
+        gpus.flatMap(g => [
+          el('span', { className: 'rg-stat', title: g.name || 'Graphics card' }, el('b', {}, g.name || 'GPU'), g.utilization == null ? '—' : g.utilization + '%'),
+          el('span', { className: 'rg-stat', title: (g.name || 'GPU') + ' VRAM used / total' }, el('b', {}, 'VRAM'), fmt(g.usedMiB) + '/' + fmt(g.totalMiB) + ' GB')
+        ]))
+    ];
+    stats.replaceChildren(...cells);
     const s = state.status;
     const now = $('now');
     now.dataset.state = s.state;
@@ -586,8 +601,6 @@
       placeholder: state.busy ? state.status.text : `Ask ${state.name}…`, 'aria-label': `Ask ${state.name}`,
       on: { input: (e) => { question = e.target.value; } } });
     return [
-      el('div', { className: 'rg-hardware', textContent: state.hardware ? ('RAM: ' + (state.hardware.ram.usedMiB/1024).toFixed(1) + ' / ' + (state.hardware.ram.totalMiB/1024).toFixed(1) + ' GB' + (state.hardware.gpus || []).map(g => ' | ' + g.name + ': ' + (g.utilization ?? '—') + '% GPU, ' + (g.usedMiB ?? '—') + ' / ' + (g.totalMiB ?? '—') + ' MiB VRAM').join('')) : 'Hardware monitor: waiting for readings' }),
-      btn('On This PC · Local models', hfOpen, { k: 'hf-open' }),
       chatThread(),
       el('div', { className: 'composer' },
         el('div', { className: 'rg-robot', 'data-state': state.status.state, 'data-busy': String(!!state.busy), 'aria-hidden': 'true' },
@@ -603,7 +616,6 @@
           quick('list', 'Show list'),
           state.busy ? quick('stop', 'Stop', 'stop', false) : quick('plus', 'New chat', 'new', false, !state.canNew),
           mac ? null : quick('screen', `Show ${state.name}`, 'show'))),
-      state.recentActivity === false ? null : recentList(),
       usageGroup(),
     ];
   }
@@ -668,12 +680,18 @@
       el('span', { className: 'text', dir: 'auto', textContent: r.kind === 'ask' ? `“${r.text}”` : r.text }),
       el('span', { className: 'meta', textContent: ago(r.at) }));
     const save = localStorage.getItem('roamgpt.saveActivity') === 'yes';
-    const rows = save ? archiveActivity() : state.recent;
+    const rows = save ? archiveActivity() : (state.recent || []);
     return el('div', { className: 'feed' }, el('div', { className: 'ghead' }, el('h2', { textContent: 'Recent activity' })),
       btn(save ? 'Stop saving activity' : 'Save activity on this PC', () => { localStorage.setItem('roamgpt.saveActivity', save ? 'no' : 'yes'); if (save) localStorage.removeItem(archiveKey); render(); }),
       save ? btn('Clear saved activity', () => { localStorage.removeItem(archiveKey); localStorage.setItem('roamgpt.saveActivity', 'no'); render(); }) : null,
       rows.length ? el('ul', { id: 'activity', className: 'list', tabIndex: 0, 'aria-label': 'Recent activity' }, rows.map(row))
         : el('p', { className: 'empty', textContent: EMPTY }));
+  }
+
+  function activityPage() {
+    return state.recentActivity === false ?
+      [group('Recent activity', null, null, el('p', { className: 'why' }, 'Recent activity is disabled.'), btn('Enable recent activity', () => act('recentactivity')))] :
+      [recentList()];
   }
 
   // ---------------------------------------------------------------- pages of a long list
@@ -1358,6 +1376,10 @@
   }
   // What I may do, and when I start.
   function generalPage() {
+    const sub = ui.tabs.general;
+    const back = btn('Back to General', () => { delete ui.tabs.general; render(); });
+    if (sub === 'about') return [back, ...aboutPage()];
+    if (sub === 'whatsnew') return [back, ...whatsNewPage()];
     return [
       group('App preferences', null, null,
         toggle('Sound effects', null, state.sound, () => act('sound'), 'sound'),
@@ -1370,9 +1392,13 @@
       group('Permissions', null, null,
         toggle('Allow file edits and commands', null, state.actions, () => act('actions'), 'actions'),
         state.actions ? toggle('Skip Allow prompts', 'Blocked steps stay blocked.', state.skipAllow, () => act('skipallow'), 'skipallow') : null,
-        state.recentActivity != null ? toggle('Recent activity', 'Show history on Home until I quit.', state.recentActivity, () => act('recentactivity'), 'recentactivity') : null,
+        state.recentActivity != null ? toggle('Recent activity', 'Show history in Recent Activity until I quit.', state.recentActivity, () => act('recentactivity'), 'recentactivity') : null,
         state.learnSkills != null ? toggle('Learn skills', 'Save steps from successful long tasks.', state.learnSkills, () => act('learnskills'), 'learnskills') : null,
       ),
+      group('Help & information', null, null,
+        el('div', { className: 'links' },
+          link('About & diagnostics', () => { ui.tabs.general = 'about'; render(); }, { k: 'general-about' }),
+          link("What's new", () => { ui.tabs.general = 'whatsnew'; render(); }, { k: 'general-whatsnew' }))),
       state.sync ? group('Memory sync', null, null,
         el('div', { className: 'setting' },
           el('span', {}, 'Sync memory', el('small', { title: state.sync.dir, textContent: !state.sync.dir ? 'Share reminders and memory across devices.' : state.sync.error ? `Not syncing: ${state.sync.error}` : `Via ${state.sync.dir.split(/[\\/]/).filter(Boolean).pop()}${state.sync.at ? ` · ${new Date(state.sync.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}` })),
@@ -1423,7 +1449,7 @@
   // This update: everything since the version they updated from (whatsNewFrom), else this version's own.
   let news = null;
   fetch('whatsnew.json').then((r) => r.json()).then((d) => { news = Array.isArray(d?.updates) ? d.updates : []; })
-    .catch(() => { news = []; }).finally(() => { if (state && tab === 'whatsnew') render(); });
+    .catch(() => { news = []; }).finally(() => { if (state && tab === 'general' && ui.tabs.general === 'whatsnew') render(); });
   const KIND = { new: 'New', improved: 'Improved', fixed: 'Fixed', removed: 'Removed' };
   const later = (a, b) => {
     const pa = String(a).split('.').map(Number), pb = String(b).split('.').map(Number);
@@ -1455,7 +1481,7 @@
   }
 
   // ---------------------------------------------------------------- render
-  const PANES = { home, memory, abilities: abilitiesPage, model: modelPage, appearance: appearancePage, speaking: speakingPage, listening: listeningPage, shortcuts: shortcutsPage, general: generalPage, about: aboutPage, whatsnew: whatsNewPage };
+  const PANES = { home, memory, abilities: abilitiesPage, model: modelPage, appearance: appearancePage, speaking: speakingPage, listening: listeningPage, shortcuts: shortcutsPage, general: generalPage, activity: activityPage };
   // focusKey: what to focus after (a data-k, or an element id); otherwise whatever had focus keeps it.
   function render(focusKey, animate = false) {
     if (!state) return;
@@ -1486,7 +1512,7 @@
       const composerIndex = content.findIndex(node => node.classList.contains('composer'));
       const composer = content[composerIndex], form = composer.querySelector('form'), input = form.querySelector('input');
       const mounted = active.closest('.composer');
-      // The hardware monitor, model browser and chat thread now precede the composer.
+      // The chat thread precedes the composer; hardware readings are refreshed in the header.
       // Refresh both sides without detaching the focused input.
       while (mounted.previousElementSibling) mounted.previousElementSibling.remove();
       mounted.before(...content.slice(0, composerIndex));
@@ -1547,6 +1573,9 @@
   const TABS = Object.keys(PANES);
   const navi = (t) => $(`nav-${t}`);
   function show(name, focus = false) {
+    // Legacy shell links still work, but About and What's New are no longer sidebar pages.
+    if (name === 'about' || name === 'whatsnew') { ui.tabs.general = name; name = 'general'; focus = true; }
+    else if (name === 'general') { delete ui.tabs.general; focus = true; }
     // Pages that became Abilities tabs (and Memory's old Skills tab) open that tab.
     if (ABILITY_TABS.some(([id]) => id === name)) { ui.tabs.abilities = name; name = 'abilities'; }
     if (!Object.hasOwn(PANES, name)) name = name === 'settings' ? 'model' : 'home';
