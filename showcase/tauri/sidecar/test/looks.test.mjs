@@ -48,7 +48,8 @@ for (const [, id, label] of looks) assert.ok(guide.includes(`['${id}', '${label}
   assert.deepEqual(Object.keys(obj(side, 'LOOK_STYLE')), looks.map((m) => m[1]), 'a talking style for every look');
   assert.match(side, /Personality: \$\{LOOK_STYLE\[config\.look\] \?\? LOOK_STYLE\.classic\}/);
   assert.match(side, /style: LOOK_STYLE\[config\.look\]/);
-  assert.match(side, /your name and your voice: \$\{LOOKS\.slice\(0, -1\)/);
+  assert.match(side, /body: 'a desktop AI assistant'/, 'Lite mode describes the mascot-free assistant');
+  assert.doesNotMatch(side, /your name and your voice: \$\{LOOKS\.slice/, 'the assistant no longer advertises character selection');
 }
 
 // Check every reaction pixel, including the tail and JARVIS's expanding brackets.
