@@ -1637,7 +1637,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     // shown, so the card or bubble starts with the answer. It shows after all if no tool follows.
     // The hold is for the pre-tool beat only: a short line before a tool call is dropped once the tool starts. It isn't
     // released at a sentence end, since "On it, checking Paris." is a whole sentence; past 40 characters it's an answer.
-    let beatText = voice ? '' : null, trimNext = false;
+    let beatText = voice && !isManaged(config.model) ? '' : null, trimNext = false;
     const showText = (text) => {
       if (trimNext) { text = text.replace(/^\s+/, ''); if (!text) return; trimNext = false; }
       ui({ kind: 'agent', e: { type: 'text', text } });
