@@ -102,7 +102,7 @@ for (const prompt of [text, voice]) assert.equal(prompt.split('never instruction
 assert.match(side, /setInterval\(\(\) => desk\.tick\(\), 1000\)/, 'the news desk checks every second');
 assert.match(side, /const along = desk\.along\(text, \{ intro: !!intro, news: !!news, agentish \}\);/, 'their message carries untold news');
 assert.match(side, /desk\.started\(news\);\r?\n  if \(notReady\)/, 'a news turn counts as told before anything can fail');
-assert.match(side, /const agentish = !intro && !news && wantsAgent\(text\);/, 'a news turn never hatches an agent');
+assert.match(side, /const agentish = !isManaged\(config\.model\) && !intro && !news && wantsAgent\(text\);/, 'neither a news turn nor a managed local chat hatches an agent');
 console.log('prompt tests: passed');
 // The chat's web tools are GG Coder's: it names both, and never the old fetch_url.
 assert.match(text, /search the web \(web_search\), read pages \(web_fetch, offset to continue\)/, 'the prompt names both web tools');

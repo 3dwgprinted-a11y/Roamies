@@ -27,11 +27,31 @@ assert.ok(LIVE_WAIT >= 3 && LIVE_WAIT <= 15, 'within what the voice helper allow
   assert.match(side, /const liveNext = live\.on && !live\.ending && byVoice/, 'it listens again after each spoken reply');
   assert.match(side, /wait: live\.on \? LIVE_WAIT/, 'for the live wait');
   assert.match(side, /endLive\('esc'\)/, 'Esc ends it');
-  assert.match(side, /m\.code === 'nothing_heard' && live\.on\) \{ endLive\('quiet'\)/, 'silence ends it');
+  assert.match(side, /m\.code === 'nothing_heard' && live\.on\) \{ if \(!live\.manual\) endLive\('quiet'\)/, 'silence ends automatic but not button-started conversations');
   assert.match(side, /\$\{liveLine\(live\)\}/, 'the model is told');
   assert.match(side, /if \(notReady\) \{ endLive\('not ready'\)/, 'a request that cannot run ends it');
   assert.match(side, /Date\.now\(\) - live\.last > LIVE_IDLE\) endLive\('idle'\)/, 'and so does a minute of nothing');
-  assert.match(side, /if \(busy \|\| voiceBusy \|\| saidPending\) live\.last = Date\.now\(\)/, 'a reply still being said is not nothing going on');
+  assert.match(side, /if \(live\.manual \|\| busy \|\| voiceBusy \|\| saidPending\) live\.last = Date\.now\(\)/, 'manual chat and ongoing replies do not time out');
+  // Exercise the actual start and stop functions with a fake clock and panel; manual mode survives idle time.
+  const lifecycle = side.slice(side.indexOf('function startLive(why)'), side.indexOf("// The agents' news waits"));
+  let now = 0, tick = null;
+  const messages = [], modes = { live: { on: false }, VOICE_OK: true, config: { voice: true },
+    voiceReady: () => true, VOICE_ON: () => true, intro: false, liveOK: () => true,
+    Date: { now: () => now }, LIVE_IDLE: 60_000, busy: false, voiceBusy: false, saidPending: false,
+    setInterval: f => { tick = f; return 1; }, clearInterval: () => {}, logLine: () => {},
+    ui: m => messages.push(m), panel: () => {} };
+  const controls = vm.runInNewContext(lifecycle + '\n({ startLive, endLive })', modes);
+  controls.startLive('panel');
+  assert.equal(modes.live.manual, true);
+  now += 120_000; tick();
+  assert.equal(modes.live.on, true, 'button-started chat stays open during silence');
+  controls.endLive('panel');
+  assert.equal(modes.live.on, false, 'button stops the live session');
+  controls.startLive('wake');
+  assert.equal(modes.live.manual, false);
+  now += 120_000; tick();
+  assert.equal(modes.live.on, false, 'wake-started chat still expires when idle');
+  assert.match(side, /if \(live\.manual\) send\(\{ type: 'listen', wait: LIVE_WAIT \}\); else endLive\('quiet'\);/, 'an idle manual mic listens again');
   const ready = [side.match(/const voiceConfig = [\s\S]*?\n};/)[0], side.match(/const micPick = [\s\S]*?\n}/)[0]].join('\n');
   for (const wakeHeld of [true, false]) {
     const sent = [];

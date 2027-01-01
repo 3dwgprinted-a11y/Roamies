@@ -70,6 +70,11 @@ assert.equal(document.activeElement, $('#question'));
 assert.equal($('#question'), composing, 'live refresh keeps the composing input mounted');
 assert.equal($('.ask-box button').disabled, true, 'controls still reflect the live state');
 assert.equal($('#question').selectionStart, 2);
+assert.equal($('.rg-voice').disabled, true, 'cannot start voice during a reply');
+refresh({ liveActive: true });
+assert.equal($('.rg-voice').disabled, false, 'can always stop active voice chat');
+assert.equal($('.rg-voice').getAttribute('aria-pressed'), 'true');
+refresh({ liveActive: false });
 assert.equal($('#activity').scrollTop, 53);
 assert.ok($('.rg-hardware') && $('.rg-thread'), 'live refresh retains hardware and chat displays');
 assert.equal($('.rg-thread').nextElementSibling, $('.composer'), 'chat stays above the mounted composer');
@@ -208,7 +213,7 @@ assert.equal($('#tab-accounts').getAttribute('aria-selected'), 'true');
 const handler = read('../sidekick.mjs').match(/function panelAsk\([\s\S]*?\n}/)[0];
 const replies = [], queued = [];
 const shell = {
-  busy: false, queued: 0, loggingIn: null, onboarding: false, barAsk: null,
+  busy: false, queued: 0, managedInstalling: false, loggingIn: null, onboarding: false, barAsk: null,
   send: m => replies.push(m.msg), ensureModel: () => true, whereNow: noop,
   enqueue: text => queued.push(text), openPanel: noop, frontSoon: null,
 };
@@ -217,7 +222,10 @@ for (const text of [null, ' ', 'a'.repeat(2001)]) ask({ id: 1, text });
 shell.busy = true;
 ask({ id: 2, text: 'busy' });
 shell.busy = false;
-assert.equal(replies.length, 4);
+shell.managedInstalling = true;
+ask({ id: 2, text: 'loading a model' });
+shell.managedInstalling = false;
+assert.equal(replies.length, 5);
 assert.ok(replies.every(r => r.error));
 ask({ id: 3, text: '  hello  ' });
 assert.deepEqual(queued, ['hello']);
