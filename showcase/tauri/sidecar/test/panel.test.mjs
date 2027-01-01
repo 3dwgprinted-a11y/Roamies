@@ -71,10 +71,10 @@ assert.equal($('#question'), composing, 'live refresh keeps the composing input 
 assert.equal($('.ask-box button').disabled, true, 'controls still reflect the live state');
 assert.equal($('#question').selectionStart, 2);
 assert.equal($('.rg-voice').disabled, true, 'cannot start voice during a reply');
-refresh({ liveActive: true });
+refresh({ liveActive: true, busy: true });
 assert.equal($('.rg-voice').disabled, false, 'can always stop active voice chat');
 assert.equal($('.rg-voice').getAttribute('aria-pressed'), 'true');
-refresh({ liveActive: false });
+refresh({ liveActive: false, busy: true });
 assert.equal($('#activity').scrollTop, 53);
 assert.ok($('.rg-hardware') && $('.rg-thread'), 'live refresh retains hardware and chat displays');
 assert.equal($('.rg-thread').nextElementSibling, $('.composer'), 'chat stays above the mounted composer');

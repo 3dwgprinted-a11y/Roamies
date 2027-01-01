@@ -35,3 +35,11 @@ let selected = false;
 const failed = startup({ syncLocal() {}, catalogs: { async load() { throw Error('catalog'); } }, ensureModel() { selected = true; } });
 await assert.rejects(failed.start(), /catalog/);
 assert.equal(selected, false);
+
+// A downloaded model is loaded only on demand, never warmed at application startup.
+let localReady = 0;
+const localApp = startup({ config: { onboarded: true, model: 'local/roamgpt-managed/fixture' },
+  signedIn: new Map(), catalogs: { load() {} }, ensureModel() {},
+  readyAgent() { localReady++; return null; } });
+await localApp.start(); await localApp.wait();
+assert.equal(localReady, 0, 'startup does not launch a managed model until needed');

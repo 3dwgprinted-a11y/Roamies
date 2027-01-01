@@ -13,6 +13,7 @@ const section = (a, b) => {
 const noop = () => {}, blank = () => '';
 export function startup(stubs) {
   return runInNewContext(`let running = Promise.resolve(), busy = false;
+    ${section('const HF_ENDPOINT =', 'let managedLlama =')}
     ${section('// About to be asked (talk keys', '// The front window, looked up')}
     ({ warmUp, wait: () => running, start: async () => {
       ${section('// Before ensureModel', '// Due commitments turn')}
