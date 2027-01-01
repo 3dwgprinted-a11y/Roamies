@@ -481,6 +481,7 @@
     invoke('sidecar_send', { msg: { type: 'panel_ask', id, text } })
       .catch(() => asked(id, 'Could not send your question. Try again.'));
   }
+  let liveChat = null;
   function chatThread() {
     const saved = localStorage.getItem('roamgpt.saveActivity') === 'yes';
     const rows = (saved ? archiveActivity() : (state.recent || [])).filter(r => r.kind === 'ask' || r.kind === 'reply').slice().reverse();
@@ -494,7 +495,12 @@
       Object.assign(author.style, { fontSize: '11px', opacity: '.75', alignSelf: mine ? 'flex-end' : 'flex-start' });
       thread.append(author, bubble);
     }
-    if (!rows.length) thread.append(el('p', { textContent: 'Start a conversation with JustGPT.' }));
+    if (liveChat !== null) {
+      const bubble = el('div', { dir: 'auto', textContent: liveChat || 'Thinking…' });
+      Object.assign(bubble.style, { alignSelf: 'flex-start', maxWidth: '85%', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', padding: '10px 14px', borderRadius: '16px', background: 'rgba(128,128,128,.12)' });
+      thread.append(bubble);
+    }
+    if (!rows.length && liveChat === null) thread.append(el('p', { textContent: 'Start a conversation with JustGPT.' }));
     requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; });
     return thread;
   }
@@ -1686,6 +1692,15 @@
 
   window.__panel = (m) => {
     if (m.kind === 'face_voice') { faceVoice = m.voice; refreshFace(); return; }
+    if (m.kind === 'chat_stream') {
+      const e = m.e || {};
+      if (e.type === 'start') liveChat = '';
+      else if (e.type === 'text') liveChat = (liveChat || '') + (e.text || '');
+      else if (e.type === 'error') liveChat = e.message || 'Reply failed.';
+      else if (e.type === 'done') liveChat = null;
+      if (tab === 'home') render();
+      return;
+    }
     if (m.kind === 'state') {
       const first = !state; state = m.state;
       faceVoice = state.faceVoice || {};

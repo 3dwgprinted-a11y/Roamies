@@ -95,6 +95,12 @@ const ui = (msg) => {
     if (guideVoices.has(msg.id)) { if (msg.end) guideVoices.delete(msg.id); return send({ type: 'onboard', msg }); }
   }
   if (intro && msg.kind === 'agent') return send({ type: 'onboard', msg: { kind: 'chat', e: msg.e } });
+  if (msg.kind === 'agent' && ['start', 'text', 'thinking', 'done', 'error'].includes(msg.e?.type)) {
+    send({ type: 'panel', msg: { kind: 'chat_stream', e: msg.e } });
+    // Keep completion signals for the existing speech/auto-listen lifecycle, never reply text.
+    if (msg.e.type !== 'done' && msg.e.type !== 'error') return;
+    if (msg.e.type === 'error') return send({ type: 'ui', msg: { kind: 'agent', e: { type: 'done', speech: msg.e.speech } } });
+  }
   send({ type: 'ui', msg });
 };
 const ob = (msg) => send({ type: 'onboard', msg });
@@ -1637,7 +1643,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     // shown, so the card or bubble starts with the answer. It shows after all if no tool follows.
     // The hold is for the pre-tool beat only: a short line before a tool call is dropped once the tool starts. It isn't
     // released at a sentence end, since "On it, checking Paris." is a whole sentence; past 40 characters it's an answer.
-    let beatText = voice ? '' : null, trimNext = false;
+    let beatText = null, trimNext = false;
     const showText = (text) => {
       if (trimNext) { text = text.replace(/^\s+/, ''); if (!text) return; trimNext = false; }
       ui({ kind: 'agent', e: { type: 'text', text } });
