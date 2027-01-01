@@ -1444,6 +1444,7 @@
   // focusKey: what to focus after (a data-k, or an element id); otherwise whatever had focus keeps it.
   function render(focusKey, animate = false) {
     if (!state) return;
+    $('pane-home').setAttribute('data-voice-active', String(!!state.liveActive));
     const active = document.activeElement;
     head();
     const typing = active?.id === 'question' && tab === 'home' && !focusKey && !animate;

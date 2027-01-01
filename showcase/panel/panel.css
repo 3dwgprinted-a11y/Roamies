@@ -623,3 +623,21 @@ body { font-family:system-ui,sans-serif; letter-spacing:normal; }
   #head-close { grid-column:4; }
   #header-hardware { grid-column:1/-1; grid-row:2; justify-content:flex-start; border-top:1px solid var(--line); padding-top:6px; }
 }
+
+/* Anchor the voice indicator outside the scrolling messages. */
+#pane-home { position:relative; }
+#pane-home[data-voice-active="true"] .rg-thread { padding-right:40px !important; }
+#pane-home[data-voice-active="true"]::after {
+  content:""; position:absolute; top:calc(var(--gut) + 10px); right:calc(var(--gut) + 8px);
+  width:18px; height:18px; border-radius:50%; pointer-events:none;
+  background:radial-gradient(circle at 32% 25%,#c9f4ff,#4eb7ff 34%,#2377ed 71%,#114aaf);
+  box-shadow:0 0 0 3px #479aff24,0 0 13px #349cff8c;
+  animation:just-voice-pulse 2.4s ease-in-out infinite;
+}
+@keyframes just-voice-pulse {
+  0%,100% { transform:translateY(1px) scale(.93); opacity:.85; }
+  50% { transform:translateY(-2px) scale(1.07); opacity:1; }
+}
+@media (prefers-reduced-motion:reduce) {
+  #pane-home[data-voice-active="true"]::after { animation:none; }
+}

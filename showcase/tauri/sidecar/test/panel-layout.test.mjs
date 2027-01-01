@@ -50,3 +50,9 @@ test('Windows minimize is left of maximize with matching grey buttons', () => {
   assert.match(css,/#head-minimize, #head-maximize \{[^}]*background:#454545/);
   assert.match(css,/#head-minimize:hover, #head-maximize:hover/);
 });
+
+test('voice orb follows live mode, leaves the messages clear and respects reduced motion', () => {
+  assert.ok(js.includes("setAttribute('data-voice-active', String(!!state.liveActive))"));
+  assert.match(css, /#pane-home\[data-voice-active="true"\]::after\s*\{[^}]*pointer-events:none/);
+  assert.match(css, /prefers-reduced-motion:reduce\)\s*\{\s*#pane-home\[data-voice-active="true"\]::after\s*\{ animation:none/);
+});
