@@ -858,7 +858,7 @@ fn panel_scale(app: AppHandle, dpr: f64) {
     let Ok(screen) = w.scale_factor() else { return };
     let zoom = panel_zoom(dpr, screen);
     let changed = (std::mem::replace(&mut *PANEL_ZOOM.lock().unwrap(), zoom) - zoom).abs() > 0.01;
-    if changed && w.is_visible().unwrap_or(false) {
+    if changed && w.is_visible().unwrap_or(false) && !w.is_maximized().unwrap_or(false) {
         let rect = *PANEL_FROM.lock().unwrap();
         PANEL_FROM_BOTTOM.store(place_panel(&app, &w, rect), Ordering::SeqCst);
     }
@@ -921,6 +921,7 @@ fn show_panel(app: &AppHandle, rect: Option<tauri::Rect>, toggle: bool) {
     if toggle && PANEL_BLURRED.lock().unwrap().is_some_and(|t| t.elapsed() < Duration::from_millis(400)) {
         return;
     }
+    let start_maximized = cfg!(target_os = "windows") && existing.is_none();
     let w = match existing {
         Some(w) => w,
         None => {
@@ -967,7 +968,13 @@ fn show_panel(app: &AppHandle, rect: Option<tauri::Rect>, toggle: bool) {
     };
     let rect = rect.or_else(|| app.tray_by_id("roamies").and_then(|t| t.rect().ok().flatten()));
     *PANEL_FROM.lock().unwrap() = rect;
-    PANEL_FROM_BOTTOM.store(place_panel(app, &w, rect), Ordering::SeqCst);
+    // Keep a compact restore rectangle and respect manual restores on later tray opens.
+    if !w.is_maximized().unwrap_or(false) {
+        PANEL_FROM_BOTTOM.store(place_panel(app, &w, rect), Ordering::SeqCst);
+    }
+    if start_maximized {
+        if let Err(e) = w.maximize() { eprintln!("panel maximize failed: {e}"); }
+    }
     PANEL_GEN.fetch_add(1, Ordering::SeqCst);
     PANEL_CLOSING.store(false, Ordering::SeqCst);
     let _ = w.eval(panel_open_js());

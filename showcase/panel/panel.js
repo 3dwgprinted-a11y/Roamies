@@ -18,7 +18,7 @@
     control.type = 'button';
     control.id = 'head-maximize';
     control.className = 'px btn ghost';
-    control.textContent = '□';
+    control.textContent = /Windows/i.test(navigator.userAgent) ? '❐' : '□';
     control.title = 'Maximize / restore';
     control.setAttribute('aria-label', 'Maximize or restore window');
     $('head-close').before(control);
@@ -499,7 +499,7 @@
     });
   }
   const hfOpen = () => { ui.tabs.model = 'onpc'; show('model', true); };
-  const gb = bytes => Number.isFinite(bytes) ? (bytes/1e9).toFixed(2) + ' GB' : 'Unknown size';
+  const gb = bytes => !Number.isFinite(bytes) || bytes < 0 ? 'Unknown size' : bytes >= 1e9 ? (bytes/1e9).toFixed(2) + ' GB' : bytes >= 1e6 ? (bytes/1e6).toFixed(2) + ' MB' : bytes >= 1000 ? (bytes/1000).toFixed(2) + ' kB' : bytes + ' B';
   const etaLabel = s => Number.isFinite(s) ? (s < 60 ? Math.ceil(s) + ' sec left' : Math.ceil(s/60) + ' min left') : '';
   function hfStatus() {
     const p = hf.progress;

@@ -3413,7 +3413,7 @@ async function activateManaged(entry, requested = entry.context, report = () => 
   const model = entryPath(entry, managedDirectory), executable = managedExecutable();
   const access = checkRead(model, HOME); if (access.level !== SAFE) throw Error(access.reason);
   if (!existsSync(executable)) throw Error('The bundled llama.cpp runtime is missing. Install the Windows x64 RoamGPT beta.');
-  if (!await validGGUF(model, entry.bytes)) throw Error('Model file is missing or damaged. Re-import or download it again.');
+  await validGGUF(model, entry.bytes, true);
   if (busy) throw Error('Wait for the current reply to finish.');
   const context = contextSize(requested, entry.maxContext);
   if (managedLlama?.entry.key === entry.key && managedLlama.context === context && managedLlama.child.exitCode == null && !managedLlama.child.signalCode) {

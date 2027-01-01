@@ -6,13 +6,21 @@ import os from 'node:os';
 import { importModel, entryPath, pickModelPath } from '../model-storage.mjs';
 import { modelKey, downloadGGUF, modelPath } from '../huggingface-local.mjs';
 import { checkModelStorage, SAFE } from '../safety.mjs';
-const gguf = Buffer.alloc(32); gguf.write('GGUF'); gguf.writeUInt32LE(3,4);
+function sample(type='model', split=1) {
+  const u32 = n => { const b=Buffer.alloc(4); b.writeUInt32LE(n); return b; };
+  const u64 = n => Buffer.concat([u32(n),u32(0)]);
+  const str = s => Buffer.concat([u64(s.length),Buffer.from(s)]);
+  return Buffer.concat([Buffer.from('GGUF'),u32(3),u64(12),u64(4),
+    str('general.type'),u32(8),str(type),str('general.architecture'),u32(8),str('qwen'),
+    str('qwen.block_count'),u32(4),u32(4),str('split.count'),u32(4),u32(split),Buffer.alloc(512)]);
+}
+const gguf = sample();
 test('import references a user model in place without copying', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'roam-import-'));
   try {
     const file = path.join(dir, 'My Qwen.gguf'); await writeFile(file, gguf);
     const entry = await importModel(file);
-    assert.equal(entry.bytes, 32); assert.equal(entryPath(entry, '/unused'), entry.localPath);
+    assert.equal(entry.bytes, gguf.length); assert.equal(entryPath(entry, '/unused'), entry.localPath);
     assert.deepEqual(await readFile(file), gguf);
     assert.throws(() => entryPath({ ...entry, key: 'bad' }, dir));
     const bad = path.join(dir, 'bad.gguf'); await writeFile(bad, 'not a GGUF');
@@ -50,8 +58,8 @@ test('download reports initial and completed byte counts, speed and ETA', async 
       fetcher:async url=>url.includes('/api/models/') ? Response.json({ sha:'a'.repeat(40), siblings:[{ rfilename:'qwen.gguf', size:gguf.length }] }) : new Response(gguf) });
     assert.deepEqual(await readFile(model), gguf);
     assert.equal(reports[0].received, 0);
-    assert.equal(reports.at(-1).received, 32);
-    assert.equal(reports.at(-1).total, 32);
+    assert.equal(reports.at(-1).received, gguf.length);
+    assert.equal(reports.at(-1).total, gguf.length);
     assert.equal(reports.at(-1).eta, 0);
     assert.ok(reports.at(-1).speed > 0);
   } finally { await rm(directory,{ recursive:true, force:true }); }

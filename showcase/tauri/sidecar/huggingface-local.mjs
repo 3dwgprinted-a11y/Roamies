@@ -25,29 +25,109 @@ export const modelPath = (directory, id, file) => {
   if (!supportedFile(file)) throw Error('Choose a single-file GGUF chat model (not a vision projector or split shard).');
   return join(directory, ...id.split('/'), file);
 };
+function candidate(name) {
+  return supportedFile(name) && !/(?:^|[._+-])(?:adapter|lora|tokenizer|vocab|imatrix|draft|mtp|vision|audio|projector|mmproj|embedding|reranker|part\d+)(?:[._+-]|$)/i.test(name);
+}
+// Inspect the beginning only. Large tokenizer tables follow the architecture fields.
+const probeSize = 65536;
+function standalone(b, size) {
+  if (b.length < 24 || b.toString('ascii',0,4) !== 'GGUF' || ![2,3].includes(b.readUInt32LE(4))) return false;
+  const tensors = Number(b.readBigUInt64LE(8));
+  if (!tensors || tensors * 32 > size) return false;
+  let pos = 24;
+  const number = n => { const v = n === 8 ? Number(b.readBigUInt64LE(pos)) : b.readUIntLE(pos,n); pos += n; return v; };
+  const str = () => { const n = number(8); if (n > b.length-pos) throw RangeError(); pos += n; return b.toString('utf8',pos-n,pos); };
+  let arch, blocks = 0;
+  try {
+    for (let i=0, count=Number(b.readBigUInt64LE(16)); i<count; i++) {
+      const key = str(), type = number(4);
+      if (type === 9) {
+        if (key.startsWith('tokenizer.')) break;
+        const element = number(4), count = number(8);
+        if (element === 8) { for (let j=0;j<count;j++) str(); }
+        else {
+          const width = [1,1,2,2,4,4,4,1,0,0,8,8,8][element];
+          if (!width) return false;
+          pos += count * width;
+        }
+        continue;
+      }
+      const value = type === 8 ? str() : number([1,1,2,2,4,4,4,1,0,0,8,8,8][type]);
+      if (key === 'general.type' && value !== 'model') return false;
+      if (key === 'general.architecture') arch = value;
+      if (key === 'split.count' && value !== 1 || key === 'split.no' && value !== 0) return false;
+      if (key.endsWith('.block_count') && (!arch || key === arch + '.block_count')) blocks = value;
+    }
+  } catch { return false; }
+  return typeof arch === 'string' && !/clip|bert|projector|vision|audio|vocab|draft|mtp/i.test(arch)
+    && blocks > 0 && tensors >= blocks * 2;
+}
+
+async function probe(id, revision, file, token, signal, fetcher) {
+  const url = hub + '/' + repoPath(id) + '/resolve/' + revision + '/' + encodeURIComponent(file.name);
+  const res = await fetcher(url, {headers:{...headers(token), Range:'bytes=0-' + (probeSize-1)}, signal});
+  try {
+    const range = /^bytes 0-(\d+)\/(\d+)$/.exec(res.headers.get('content-range') || '');
+    if (res.status !== 206 || !range || +range[1] >= probeSize) throw Error('Cannot verify model header. Retry the file list.');
+    const size = +range[2];
+    if (!Number.isSafeInteger(size) || (file.bytes != null && file.bytes !== size)) return null;
+    // Even one bit per advertised parameter is more than a helper file can hold.
+    const label = /(?:^|[-_])(\d+(?:\.\d+)?)B(?:[-_.]|$)/i;
+    const params = label.exec(file.name) || label.exec(id.split('/')[1]);
+    if (params && size < Number(params[1]) * 1e9 / 8) return null;
+    const data = Buffer.alloc(+range[1]+1);
+    let offset = 0;
+    for await (const chunk of res.body) {
+      if (offset + chunk.length > data.length) return null;
+      data.set(chunk,offset); offset += chunk.length;
+    }
+    return offset === data.length && standalone(data,size) ? {...file,bytes:size} : null;
+  } finally { if (res.body && !res.body.locked) await res.body.cancel().catch(()=>{}); }
+}
 export async function searchGGUF(query, token, signal, fetcher = fetch) {
   const url = new URL(hub + '/api/models');
-  url.search = new URLSearchParams({ search: String(query ?? '').trim().slice(0,200), filter: 'gguf', sort: 'downloads', direction: '-1', limit: '30' });
+  url.search = new URLSearchParams({ search: String(query ?? '').trim().slice(0,200), filter: 'gguf', sort: 'downloads', direction: '-1', limit: '60' });
+  for (const field of ['siblings','downloads','private','gated']) url.searchParams.append('expand', field);
   const list = await (await checked(await fetcher(url, { headers: headers(token), signal }))).json();
-  return list.filter(m => m.id && (!m.private || token) && (!m.gated || token)).map(m => ({ id: m.id, downloads: m.downloads ?? 0 }));
+  return list.filter(m => m.id && (!m.siblings || m.siblings.some(x => candidate(x.rfilename))) && (!m.private || token) && (!m.gated || token)).map(m => ({ id: m.id, downloads: m.downloads ?? 0 }));
 }
 async function modelInfo(id, token, signal, fetcher) {
   const data = await (await checked(await fetcher(hub + '/api/models/' + repoPath(id) + '?blobs=true', { headers: headers(token), signal }))).json();
   return { revision: /^[a-f0-9]{40}$/i.test(data.sha) ? data.sha : 'main',
-    files: (data.siblings || []).filter(x => supportedFile(x.rfilename)).map(x => ({ name: x.rfilename, bytes: x.size ?? x.lfs?.size ?? null, sha256: x.lfs?.sha256 ?? null })) };
+    files: (data.siblings || []).filter(x => candidate(x.rfilename)).map(x => ({ name: x.rfilename, bytes: x.lfs?.size ?? x.size ?? null, sha256: x.lfs?.sha256 ?? null })) };
 }
 export async function modelFiles(id, token, signal, fetcher = fetch) {
-  return (await modelInfo(id, token, signal, fetcher)).files;
+  const {files,revision} = await modelInfo(id, token, signal, fetcher);
+  const results = [];
+  let next = 0, failure;
+  async function worker() {
+    while (next < files.length) {
+      signal?.throwIfAborted();
+      const i = next++;
+      try { results[i] = await probe(id, revision, files[i], token, signal, fetcher); }
+      catch (e) { failure = e; }
+    }
+  }
+  await Promise.all(Array.from({length:Math.min(4,files.length)}, worker));
+  const verified = results.filter(Boolean);
+  if (!verified.length && failure) throw failure;
+  return verified;
 }
-export async function validGGUF(file, bytes = null) {
+export async function validGGUF(file, bytes = null, explain = false) {
+  const fail = message => { if (explain) throw Error(message); return false; };
   let fd;
   try {
     const info = await stat(file);
-    if (!info.isFile() || (bytes != null && info.size !== bytes)) return false;
+    if (!info.isFile()) return fail('The saved model path is not a file.');
+    if (bytes != null && info.size !== bytes) return fail('Model size changed. Expected ' + bytes + ' bytes, found ' + info.size + '. Re-import or download again.');
     fd = await open(file, 'r');
-    const b = Buffer.alloc(8);
-    return (await fd.read(b, 0, 8, 0)).bytesRead === 8 && b.toString('ascii', 0, 4) === 'GGUF' && [2, 3].includes(b.readUInt32LE(4));
-  } catch { return false; } finally { await fd?.close(); }
+    const b = Buffer.alloc(probeSize);
+    const {bytesRead} = await fd.read(b,0,b.length,0);
+    return standalone(b.subarray(0,bytesRead),info.size) || fail('Unsupported GGUF. Choose a standalone model with weights.');
+  } catch (e) {
+    if (explain && !e.code) throw e;
+    return fail(e.code === 'ENOENT' ? 'Model file missing. Check its folder or download again.' : 'Cannot read model file. Check drive access and permissions.');
+  } finally { await fd?.close(); }
 }
 export async function downloadGGUF({ id, file, directory, token, signal, progress = () => {}, fetcher = fetch }) {
   const target = modelPath(directory, id, file);
