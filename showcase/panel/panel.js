@@ -1435,8 +1435,8 @@
     const typing = active?.id === 'question' && tab === 'home' && !focusKey && !animate;
     // Refit around a focused search field without replacing it or moving its caret.
     if (active?.id === 'find-facts' && !focusKey && !animate && tab === 'memory' && ui.mtab === 'facts') return refreshFacts(false);
-    // Never rebuild under someone typing a key: catch up when they leave the field.
-    if (!typing && !focusKey && !animate && ['INPUT', 'SELECT'].includes(active?.tagName) && active.closest('.pane')) { deferred = true; return; }
+    // Never rebuild the visible pane under someone typing a key. Focus in a hidden pane must not block live updates.
+    if (!typing && !focusKey && !animate && ['INPUT', 'SELECT'].includes(active?.tagName) && active.closest('.pane')?.id === `pane-${tab}`) { deferred = true; return; }
     deferred = false;
     const keep = focusKey ?? active?.dataset?.k ?? (active?.closest('.pane') ? active.id : null);
     hideTip();
