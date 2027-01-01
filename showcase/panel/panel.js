@@ -459,7 +459,7 @@
   }
 
   // ---------------------------------------------------------------- Home
-  let question = '', request = 0, pending = null, usageOpen = false;
+  let question = '', request = 0, pending = null, usageOpen = false, liveReply = '';
   function asked(id, error) {
     if (!pending || pending.id !== id) return;
     clearTimeout(pending.timer);
@@ -494,7 +494,8 @@
       Object.assign(author.style, { fontSize: '11px', opacity: '.75', alignSelf: mine ? 'flex-end' : 'flex-start' });
       thread.append(author, bubble);
     }
-    if (!rows.length) thread.append(el('p', { textContent: 'Start a conversation with JustGPT.' }));
+    if (liveReply) { const bubble = el('div', { dir: 'auto', textContent: liveReply }); Object.assign(bubble.style, { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', padding: '10px 14px' }); thread.append(bubble); }
+    if (!rows.length && !liveReply) thread.append(el('p', { textContent: 'Start a conversation with JustGPT.' }));
     requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; });
     return thread;
   }
@@ -619,13 +620,13 @@
       el('div', { className: 'composer' },
         el('form', { className: 'ask-box', on: { submit: submitQuestion } }, input,
           state.askKeys && !state.busy ? el('kbd', { textContent: state.askKeys, title: 'Tap anywhere to ask' }) : null,
-          el('button', { className: 'px btn primary', type: 'submit', 'data-k': 'send', disabled,
+          state.busy ? el('button', { className: 'px btn primary', type: 'button', 'data-k': 'send', 'aria-label': 'Stop response', on: { click: () => act('stop') } }, icon('stop')) : el('button', { className: 'px btn primary', type: 'submit', 'data-k': 'send', disabled,
             'aria-label': state.status.state === 'off' ? 'Sign in to ask' : 'Send question' }, icon('send'))),
         composerControls(),
         el('div', { className: 'quick' },
           (state.snap ?? mac) ? quick('snap', 'Ask about an area') : null,
           quick('list', 'Show list'),
-          state.busy ? quick('stop', 'Stop', 'stop', false) : quick('plus', 'New chat', 'new', false, !state.canNew))),
+          quick('plus', 'New chat', 'new', false, state.busy || !state.canNew))),
       usageGroup(),
     ];
   }
@@ -1643,7 +1644,7 @@
 
   window.__panel = (m) => {
     if (m.kind === 'state') {
-      const first = !state; state = m.state;
+      const first = !state; state = m.state; if (!state.busy) liveReply = '';
       if (m.state.mtab === 'facts' || m.state.mtab === 'commits') ui.mtab = m.state.mtab;
       if (ui.arm && !document.querySelector(`[data-k="${CSS.escape(ui.arm)}"]`)) ui.arm = null;
       render(null, first);
@@ -1668,6 +1669,8 @@
       }
       else { if (m.error || m.installed || m.done && m.status) note(hf.status, !!m.error); render(); }
     }
+    else if (m.kind === 'chat_start') { liveReply = ''; if (tab === 'home') render(); }
+    else if (m.kind === 'chat_delta') { liveReply += m.text; if (tab === 'home') { const thread = document.querySelector('.rg-thread'); if (thread) thread.replaceWith(chatThread()); } }
     else if (m.kind === 'asked') asked(m.id, m.error);
     else if (m.kind === 'note') note(m.text, m.bad, m.copy);
     else if (m.kind === 'copied' && m.which === 'problem') note(m.ok ? 'Copied the error details. Paste them into your report.' : "Couldn't copy the error details. Try Save diagnostics.", !m.ok);
