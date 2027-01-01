@@ -1,4 +1,5 @@
-import { searchGGUF, modelFiles, downloadGGUF, startLlama } from './huggingface-local.mjs';
+import { searchGGUF, modelFiles, downloadGGUF, modelPath, modelKey, validGGUF, launchLocal, contextSize, preferredGpuLayers } from './huggingface-local.mjs';
+import { ManagedChat } from './managed-chat.mjs';
 import { hardwareSnapshot } from './hardware-local.mjs';
 // Sidekick brain: a gg-agent Agent with tools whose calls drive the sidekick's animations.
 // Talks to the Tauri shell over stdio, one JSON object per line. stdout is the protocol, so all
@@ -16,7 +17,7 @@ import { agentEvents, stallWatch } from './agentstream.mjs';
 import { CATALOG_PROVIDERS, createCatalogs } from './catalogs.mjs';
 import {
   AUTH_PROVIDERS, AuthStorage, CHATGPT_USAGE_URL, OPENAI_CHATGPT_KEY, apiKeyStorageKeys, claudeCodeEnv, dualAuthProvider, ensureClaudeCodeBinary, getAuthStorageKeys, getContextWindow, getDefaultModel, getModel,
-  getModelsForProvider, getSupportedThinkingLevels, loginChatGPT, ollamaServedContext, parseLocalModelId, pointScale, registerRuntimeModels, resolveClaudeCodeBinary, revokeChatGPTSignIn, signInWithClaudeCode,
+  getModelsForProvider, getSupportedThinkingLevels, toModelInfo, loginChatGPT, ollamaServedContext, parseLocalModelId, pointScale, registerRuntimeModels, resolveClaudeCodeBinary, revokeChatGPTSignIn, signInWithClaudeCode,
   signOutOfClaudeCode, storageKeyProvider,
 } from '@kenkaiiii/gg-core';
 import { execFile, execFileSync, fork } from 'node:child_process';
@@ -222,6 +223,25 @@ let shellInfo = null; // resolves the shell's reply to it: screens, tray, panel,
     if (config[one]) config[each] = { [config.look ?? 'classic']: config[one], ...config[each] };
     delete config[one];
   }
+}
+// Managed models keep their own local catalogue and never use a cloud API or shared GG credentials.
+const HF_ENDPOINT = 'roamgpt-managed';
+const managedId = key => 'local/' + HF_ENDPOINT + '/' + key;
+const isManaged = id => typeof id === 'string' && id.startsWith('local/' + HF_ENDPOINT + '/');
+let managedLlama = null, managedInstalling = false, managedController = null;
+const managedDirectory = path.join(DATA_DIR, 'hf-models');
+const managedModels = () => (Array.isArray(config.hfModels) ? config.hfModels : []).filter(m => {
+  try { return m.key === modelKey(m.repo, m.file) && !!modelPath(managedDirectory, m.repo, m.file); } catch { return false; }
+});
+const managedEntry = id => managedModels().find(m => managedId(m.key) === id);
+function registerManaged() {
+  const endpoint = { id: HF_ENDPOINT, label: 'On This PC', kind: 'custom', baseUrl: 'http://127.0.0.1', custom: true };
+  registerRuntimeModels(managedModels().map(m => ({
+    ...toModelInfo({ rawId: m.key, endpointId: HF_ENDPOINT, supportsImages: false, supportsTools: false, supportsThinking: false,
+      contextWindow: contextSize(m.context, m.maxContext), contextWindowKnown: true }, endpoint),
+    name: m.repo.split('/').at(-1) + ' · ' + m.file.replace(/\.gguf$/i, ''),
+  })));
+  if (managedModels().length) signedIn.set('local', true);
 }
 // Hybrid models (route.mjs): while a heavy job runs on its own model, config.provider and config.model hold that model
 // and `defaultPick` holds the user's default. Only the default is ever saved.
@@ -445,6 +465,7 @@ async function refreshAuthNow() {
   }
   for (const k of servers().map((x) => `local:${x.id}`)) jobs.push(auth.hasCredentials(k).catch(() => false).then((ok) => { if (ok) storedKeys.add(k); else storedKeys.delete(k); }));
   await Promise.all(jobs);
+  registerManaged();
 }
 // The local servers: Ollama, LM Studio and the ones the user added. Their models are found when they're connected:
 // those that can see and use tools. local.windows: the context Ollama really serves each model with, measured once
@@ -453,6 +474,7 @@ const servers = () => serverList(config.localServers);
 const local = { windows: new Map(), status: new Map(), warned: new Set() };
 async function syncLocal() {
   local.status = await syncServers(auth, servers(), { windows: local.windows }).catch(() => new Map());
+  registerManaged();
   return local.status;
 }
 // Ollama only: loads the model the way a request would and reads its real window, so requests are fitted to it.
@@ -536,13 +558,14 @@ async function removeServer(id) {
   panelNote(`${s.label} is ${s.custom ? 'removed' : 'disconnected'}.`);
 }
 // Some models run on only one kind of key (Kimi K2.8 Preview on a Kimi Code plan key, GLM 5.4 on a GLM Coding Plan key).
-const canRun = (p, id) => !!signedIn.get(p) && seesImages(p, id) && getAuthStorageKeys(p, id).some((k) => k === p || storedKeys.has(k));
+const canRun = (p, id) => p === 'local' && managedEntry(id) ? true : !!signedIn.get(p) && seesImages(p, id) && getAuthStorageKeys(p, id).some((k) => k === p || storedKeys.has(k));
 const runnable = (p) => getModelsForProvider(p).filter((m) => canRun(p, m.id));
 // Subagents may run on a model that can't see images: they work from a written brief, and pictures are left out.
-const canRunText = (p, id) => !!signedIn.get(p) && getModelsForProvider(p).some((m) => m.id === id) && getAuthStorageKeys(p, id).some((k) => k === p || storedKeys.has(k));
+const canRunText = (p, id) => !isManaged(id) && !!signedIn.get(p) && getModelsForProvider(p).some((m) => m.id === id) && getAuthStorageKeys(p, id).some((k) => k === p || storedKeys.has(k));
 const textOnly = (p) => getModelsForProvider(p).filter((m) => !seesImages(p, m.id) && canRunText(p, m.id));
 function ensureModel() {
   if (config.provider && getModel(config.model) && canRun(config.provider, config.model)) return true;
+  if (isManaged(config.model)) return !!managedEntry(config.model);
   // A local model stays picked while its server is closed; the request says to open it.
   if (config.provider === 'local' && parseLocalModelId(config.model ?? '') && signedIn.get('local')) return true;
   const p = ['anthropic', 'openai', 'gemini', ...MENU_PROVIDERS].find((x) => runnable(x).length);
@@ -569,7 +592,7 @@ let retryNext = null;
 // The subagents that can be handed work now: the models picked for them, else hybrid's for their kind of job.
 const crewNow = () => (config.subagents ? activeCrew(config.crew, crewSpec, hybridActive() ? config.heavy : null) : []);
 const hybridActive = () => !!config.hybrid && hybridOn(config.heavy);
-const runnableSpec = (p, id) => canRun(p, id) || (p === 'local' && !!signedIn.get('local') && !!parseLocalModelId(id ?? ''));
+const runnableSpec = (p, id) => !isManaged(id) && (canRun(p, id) || (p === 'local' && !!signedIn.get('local') && !!parseLocalModelId(id ?? '')));
 const crewSpec = (p, id) => runnableSpec(p, id) || canRunText(p, id);
 const modelName = (id) => getModel(id)?.name ?? id;
 const pickOf = (provider, model, slot) => ({ provider, model, spec: `${provider}:${model}`, slot });
@@ -586,7 +609,7 @@ function candidates() {
   const out = [], seen = new Set();
   for (const p of ['anthropic', 'openai', 'gemini', ...MENU_PROVIDERS]) {
     if (seen.has(p)) continue; seen.add(p);
-    for (const m of runnable(p)) out.push({ provider: p, id: m.id, name: m.name });
+    for (const m of runnable(p).filter(m => !isManaged(m.id))) out.push({ provider: p, id: m.id, name: m.name });
   }
   return out;
 }
@@ -619,6 +642,7 @@ function routeForTurn(text) {
   const t = String(text ?? ''), system = !t || t.startsWith('(');
   const dflt = defaultSpecPick(), prev = routed?.spec ?? dflt.spec, prevSlot = routed?.slot ?? 'default';
   turnNamed = null;
+  if (isManaged(dflt.model)) { routeBack(); return null; } // never silently send a local chat to the cloud
   let want = null, why = null, kindLabel = '';
   if (!system && config.hybrid) {
     const named = findModelMention(t, candidates(), defaultsByProvider());
@@ -1206,6 +1230,7 @@ const syncSession = () => {
 let lastInput = null; // { session, tokens, measured } from the newest model call
 let compacting = null, pendingFold = null;
 function maybeCompact() {
+  if (isManaged(config.model)) return;
   if (compacting || intro || busy || queued || !session?.messages.length || !config.model) return;
   const tokens = lastInput?.session === session.id ? lastInput.tokens : 0;
   const trigger = compactTrigger(requestBudget());
@@ -1295,7 +1320,7 @@ async function runLearn(why) {
   if (p) await skillPass(p, why);
 }
 async function skillPass(p, why) {
-  if (!config.model || config.learnSkills === false) return;
+  if (isManaged(config.model) || !config.model || config.learnSkills === false) return;
   const t0 = Date.now();
   try {
     const used = p.used.map((n) => readSkill(n)).filter(Boolean);
@@ -1315,7 +1340,7 @@ async function skillPass(p, why) {
 // how-to from it with a lower bar; Wrong runs the lesson pass (brain.mjs), which may keep a fact or fix a skill.
 const RATE_MS = 30 * 60_000;
 let lastRequest = null; // { messages, used, ok, bad, saved, at, rated }
-const learningOn = () => !config.lite && !!config.model && config.learnSkills !== false;
+const learningOn = () => !isManaged(config.model) && !config.lite && !!config.model && config.learnSkills !== false;
 const rateable = () => (lastRequest && Date.now() - lastRequest.at < RATE_MS ? lastRequest : null);
 function onFeedback(kind, text = '', via = 'said') {
   const r = rateable();
@@ -1367,7 +1392,7 @@ async function lessonPass(r, correction) {
 function freshSession(why) {
   const old = session;
   session = newSession(config.provider, config.model); liveBlocks.clear(); agent = null; pendingFold = null; lastInput = null; quizDone = null; lastRequest = null; pruneSessions();
-  return why && old?.messages.length ? memoryPass(old, why) : Promise.resolve([]);
+  return why && old?.messages.length && !isManaged(old.model) && !isManaged(config.model) ? memoryPass(old, why) : Promise.resolve([]);
 }
 
 const toolT = new Map(); // tool call id → start time, for the activity log
@@ -1457,6 +1482,24 @@ async function readyAgent() {
   await voiceKeysLoaded;
   await refreshAuth({ cached: true });
   if (!ensureModel()) { openPanel('model'); return 'Sign in to an AI provider first: I opened the Model page for you. Then ask me again!'; }
+  if (isManaged(config.model)) {
+    const entry = managedEntry(config.model);
+    if (!entry) return 'That local model is no longer installed. Choose another model under Model → On This PC.';
+    if (managedInstalling) return 'Wait for the local model to finish loading.';
+    try {
+      if (!managedLlama || managedLlama.entry.key !== entry.key || managedLlama.child.exitCode != null || managedLlama.child.signalCode) {
+        managedInstalling = true; managedController = new AbortController();
+        try { await activateManaged(entry); } finally { managedInstalling = false; managedController = null; panel(); }
+      }
+      if (!session) { session = newSession('local', config.model); liveBlocks.clear(); pruneSessions(); }
+      if (!agent || agentStale || agentRoute !== 'managed') {
+        agentRoute = 'managed'; agentStale = false;
+        agent = new ManagedChat({ ...managedLlama, alias: entry.key, context: managedLlama.context, prior: session.messages });
+      }
+      session.provider = 'local'; session.model = config.model;
+      return null;
+    } catch (e) { return 'Could not load the local model: ' + e.message; }
+  }
   if (config.provider === 'local') {
     if (!getModel(config.model)) await syncLocal();
     const s = serverFor(servers(), config.model), r = s && local.status.get(s.id);
@@ -1516,21 +1559,22 @@ const autoListenOn = () => VOICE_OK && !!config.voice && !!config.autoListen && 
 const live = { on: false, ending: false, waiting: false, heard: false, startedAt: 0, turns: 0 };
 const liveOK = () => VOICE_OK && !!config.voice && !!config.liveVoice && voiceReady() && !intro;
 function startLive(why) {
-  if (live.on || !liveOK()) return;
-  Object.assign(live, { on: true, ending: false, waiting: false, heard: true, startedAt: Date.now(), last: Date.now(), turns: 0 });
+  if (live.on || !(why === 'panel' ? VOICE_OK && !!config.voice && voiceReady() && VOICE_ON() && !intro : liveOK())) return;
+
+  Object.assign(live, { on: true, manual: why === 'panel', ending: false, waiting: false, heard: true, startedAt: Date.now(), last: Date.now(), turns: 0 });
   // A safety net: whatever path a turn takes, a conversation with nothing going on for a minute is over (the overlay
   // would otherwise keep hiding what's heard).
   clearInterval(live.timer);
-  live.timer = setInterval(() => { if (busy || voiceBusy || saidPending) live.last = Date.now(); else if (Date.now() - live.last > LIVE_IDLE) endLive('idle'); }, 5000);
+  live.timer = setInterval(() => { if (live.manual || busy || voiceBusy || saidPending) live.last = Date.now(); else if (Date.now() - live.last > LIVE_IDLE) endLive('idle'); }, 5000);
   logLine('live', { start: why });
-  ui({ kind: 'live', on: true, spoken: VOICE_ON() });
+  ui({ kind: 'live', on: true, spoken: VOICE_ON() }); panel();
 }
 function endLive(why) {
   if (!live.on) return;
   logLine('live', { end: why, turns: live.turns, secs: Math.round((Date.now() - live.startedAt) / 1000) });
   clearInterval(live.timer);
   Object.assign(live, { on: false, ending: false, waiting: false, timer: null });
-  ui({ kind: 'live', on: false });
+  ui({ kind: 'live', on: false }); panel();
 }
 // The agents' news waits for a quiet moment (desk.tick): nothing running or queued, not listening, the last reply
 // typed out and said (reply_said, or 90 s), no field open, and none of that changing for 1.5 s.
@@ -1557,7 +1601,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
   const notReady = await readyAgent();
   // Told once its turn starts, however it goes: the corner and the live state still have the result, so no retries.
   desk.started(news);
-  if (notReady) { endLive('not ready'); return say(notReady, 'concerned'); }
+  if (notReady) { endLive('not ready'); if (isManaged(config.model)) panelNote(notReady, true); return say(notReady, 'concerned'); }
   busy = true; quiet = false; autoTurn = null;
   saidPending = true; clearTimeout(saidCap); stir();
   holdWake(true);
@@ -1566,7 +1610,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
   controller = new AbortController();
   agent.setSignal(controller.signal);
   // "Send an agent to…": the agents' corner hatches one instead of the thought cloud while the brief is written.
-  const agentish = !intro && !news && wantsAgent(text);
+  const agentish = !isManaged(config.model) && !intro && !news && wantsAgent(text);
   turnImage = image;
   ui({ kind: 'agent', e: { type: 'start', ...(agentish ? { agentish: true } : {}) } });
   let hatching = agentish;
@@ -1623,7 +1667,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     // They spoke first: untold news rides along with their message, so it's never announced separately afterwards.
     const along = desk.along(text, { intro: !!intro, news: !!news, agentish });
     const stamped = `[${stampNow()}] ${text}${onScreen ? `\n(${onScreen})` : ''}${along}`;
-    const nudge = !agentish && !intro && !news && !handoff ? delegateNote(text, crewNow(), config.delegate) : '';
+    const nudge = !isManaged(config.model) && !agentish && !intro && !news && !handoff ? delegateNote(text, crewNow(), config.delegate) : '';
     const toAgent = agentish ? `${stamped}\n(They asked for an agent: call send_agent.)` : nudge ? `${stamped}\n${nudge}` : stamped;
     const asked = handoff ? `${toAgent}\n${handoffNote({ userName, assistant: lookName(), reason: handoff.reason, from: handoff.from, kind: handoff.kind, words: turnWords, untilText: handoff.untilText, because: handoff.because, fix: handoff.fix })}` : toAgent;
     const sent = brief ? `${asked}\n(${brief.note})` : asked;
@@ -1729,7 +1773,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     ui({ kind: 'agent', e: stalled ? { type: 'error', message: stallMessage(), speech: voice?.id ?? null } : { type: 'done', speech: voice?.id ?? null, ...(listen ? { listen } : {}), ...(rate ? { rate } : {}) } });
     if (!intro && !stalled && !controller.signal.aborted && !text.startsWith('(')) { activity.replied(lastReply); panel(); }
     logUsage({ ...use, ms: Date.now() - use.t });
-    learnAfter = !config.lite && shouldLearn({ on: config.learnSkills !== false, okTools: learn.ok, errors: learn.bad, aborted: stalled || controller.signal.aborted, system: !turnWords, saved: learn.saved });
+    learnAfter = !isManaged(config.model) && !config.lite && shouldLearn({ on: config.learnSkills !== false, okTools: learn.ok, errors: learn.bad, aborted: stalled || controller.signal.aborted, system: !turnWords, saved: learn.saved });
     logLine('request_done', { turn, ms: Date.now() - use.t, calls: use.calls, tools: use.tools, in: use.in, cacheRead: use.cacheRead, cacheWrite: use.cacheWrite, out: use.out });
   } catch (err) {
     lastFailed = true;
@@ -1753,6 +1797,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     else {
       const msg = stalled ? stallMessage() : controller.signal.aborted ? 'Okay, stopping.' : aloud(problem('reply', err, { who: PROVIDER_LABELS[config.provider] }));
       console.error('prompt failed', err);
+      if (isManaged(config.model)) panelNote('Local model: ' + (err?.message || msg), true);
       ui({ kind: 'agent', e: { type: 'error', message: msg, speech: voice?.id ?? null } });
     }
   } finally {
@@ -2437,7 +2482,7 @@ function panelState() {
         signedIn: !!oauthOn.get(p), keySaved: !!meta && apiKeyStorageKeys(p).some((k) => storedKeys.has(k)),
         // Kimi and Xiaomi: which kind of key is being added (plan or pay-per-token).
         kinds: meta && keyKinds(meta).length > 1 ? keyKinds(meta).map(([id, label, billing]) => ({ id, label, billing })) : null,
-        models: on ? runnable(p).map((mm) => ({ id: mm.id, name: mm.name, thinkingOverride: mm.thinkingOverride, levels: mm.supportsThinking ? levelsOf(p, mm.id) : [] })) : [],
+        models: on ? runnable(p).map((mm) => ({ id: mm.id, name: mm.name, managed: isManaged(mm.id), thinkingOverride: mm.thinkingOverride, levels: mm.supportsThinking ? levelsOf(p, mm.id) : [] })) : [],
         textModels: on ? textOnly(p).map((mm) => ({ id: mm.id, name: mm.name, thinkingOverride: mm.thinkingOverride, levels: mm.supportsThinking ? levelsOf(p, mm.id) : [] })) : [],
       };
     }),
@@ -2448,7 +2493,9 @@ function panelState() {
         note: !on || !r ? '' : !r.ok ? downNote(x, r.reason) : r.models.length ? '' : noModelsNote(x, r.all, true) };
     }),
     loggingIn,
-    hardware,
+    hardware, managedModels: managedModels().map(m => ({ ...m, id: managedId(m.key), active: managedLlama?.entry.key === m.key && managedLlama?.child.exitCode == null })),
+    managedBusy: managedInstalling, managedAvailable: existsSync(managedExecutable()), liveActive: live.on,
+    liveReady: VOICE_OK && voiceReady() && !!config.voice && speech.on,
     recent: activity.recent, recentActivity: config.recentActivity !== false,
     usage: today.requests ? today : null,
     usageHistory: usage.history(14),
@@ -2539,7 +2586,7 @@ function onVoice(m) {
   // Live conversation: a take the wake word started begins one (when it's switched on); a listen after a reply that
   // ends with no words ends it (they went quiet, or pressed Esc).
   if (m.type === 'voice_state' && m.state === 'listening' && m.mode === 'wake') startLive('wake');
-  if (m.type === 'voice_state' && m.state === 'idle' && live.on && live.waiting) setTimeout(() => { if (live.on && live.waiting && !live.heard && !busy) endLive('quiet'); }, 800);
+  if (m.type === 'voice_state' && m.state === 'idle' && live.on && live.waiting) setTimeout(() => { if (live.on && live.waiting && !live.heard && !busy) { if (live.manual) send({ type: 'listen', wait: LIVE_WAIT }); else endLive('quiet'); } }, 800);
   if (m.type === 'voice_state' && m.state === 'listening') { interruptQuietly('listening'); speech.stop(); warmUp(); if (VOICE_ON()) speech.prewarm(); } // talking over it stops it
   else if (m.type === 'voice_state' && m.state === 'processing') frontSoon = { at: Date.now(), p: whereNow() };
   else if (m.type === 'voice' && m.text?.trim()) {
@@ -2561,7 +2608,8 @@ function onVoice(m) {
   else if (m.type === 'voice_lang') { langInfo = { id: String(m.id ?? ''), engine: String(m.engine ?? ''), online: !!m.online }; logLine('speech_lang', langInfo); panel(); }
   else if (m.type === 'voice_error') {
     if (m.code === 'nothing_heard' && snap) { snap.waitingVoice = false; return; }
-    if (m.code === 'nothing_heard' && live.on) { endLive('quiet'); return; } // the conversation just ran out: no telling-off
+    if (m.code === 'nothing_heard' && live.on) { if (!live.manual) endLive('quiet'); return; }
+    if (live.on) endLive('microphone error'); // the conversation just ran out: no telling-off
     if (m.code === 'model_missing') startVoiceDownload();
     else if (m.code === 'permission' && !MAC) {
       say('Windows is blocking the microphone. In the Privacy settings I just opened, turn on microphone access and "Let desktop apps access your microphone".', 'concerned');
@@ -2621,7 +2669,7 @@ function panelAsk({ id, text }) {
   if (!Number.isSafeInteger(id)) return;
   const reply = (error) => send({ type: 'panel', msg: { kind: 'asked', id, error } });
   if (typeof text !== 'string' || !text.trim() || text.length > 2000) return reply('Enter a question of up to 2,000 characters.');
-  if (busy || queued || loggingIn || onboarding || barAsk) return reply('Still busy. Try again in a moment.');
+  if (busy || queued || managedInstalling || loggingIn || onboarding || barAsk) return reply('Still busy. Try again in a moment.');
   if (!ensureModel()) { openPanel('model'); return reply('Sign in to an AI provider, then try again.'); }
   frontSoon = { at: Date.now(), p: whereNow() };
   enqueue(text.trim());
@@ -2647,6 +2695,14 @@ async function onMenu(id, via) {
   if (id === 'show') ui({ kind: 'summon', show: true });
   else if (id === 'ask') await typeToAsk();
   else if (id === 'stop') { endLive(via === 'esc' ? 'esc' : 'stop'); const cancelled = busy; if (busy) logLine('stopped', { by: via === 'esc' ? 'esc' : 'stop' }); endIntro(); controller?.abort(); speech.stop(); ink.stop(cancelled); holdWake(false); }
+  else if (id === 'live-toggle') {
+    if (live.on) { autoTurn = null; endLive('panel'); send({ type: 'listen_cancel' }); if (busy) controller?.abort(); speech.stop(); return; }
+    if (busy || queued || managedInstalling) return panelNote('Wait for the current reply before starting voice chat.', true);
+    if (!ensureModel() || !VOICE_OK || !config.voice || !voiceReady() || !speech.on) return panelNote('Choose a model and set up Listening and Speaking first.', true);
+    if (!VOICE_ON()) { config.replies = 'voice'; saveConfig(); agentStale = true; }
+    startLive('panel');
+    if (live.on) { live.waiting = true; live.heard = false; send({ type: 'listen', wait: LIVE_WAIT }); }
+  }
   else if (id === 'new') {
     endIntro();
     freshSession('new'); menu();
@@ -2710,10 +2766,13 @@ async function onMenu(id, via) {
     say(`Heavy jobs will use ${getModel(h.model)?.name ?? h.model}.`, 'happy');
   }
   else if (id.startsWith('model:')) {
-    if (busy) { menu(); return panelNote('Wait for my reply before switching models.'); }
+    if (busy || queued || managedInstalling) { menu(); return panelNote('Wait for the current request or local model load before switching models.'); }
     routeBack(); // the default is being changed: any heavy job's model steps aside
     const [, p, ...rest] = id.split(':');
     if (!canRun(p, rest.join(':'))) return;
+    if (p === 'local' && isManaged(rest.join(':'))) return managedHF({ type: 'hf_load', key: managedEntry(rest.join(':'))?.key });
+    if (managedLlama) await stopManaged();
+
     config.provider = p; config.model = rest.join(':'); config.lastModels = { ...config.lastModels, [p]: config.model }; agent = null; saveConfig(); menu();
     // A small local model can't do most of what the full Roamies asks of it: Lite mode is suggested (#73).
     const small = p === 'local' && !config.lite && isSmallModel(config.model);
@@ -3098,7 +3157,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   let m;
   try { m = JSON.parse(line); } catch { return; }
   if (m.type === 'menu') onMenu(m.id, m.via).catch((e) => console.error('menu', e));
-  else if (m.type === 'hf_search' || m.type === 'hf_files' || m.type === 'hf_install') void managedHF(m);
+  else if (['hf_search','hf_files','hf_install','hf_load','hf_remove','hf_context','hf_cancel'].includes(m.type)) void managedHF(m);
   else if (m.type === 'panel_ask') panelAsk(m);
   else if (m.type === 'panel_open') { panelOpen = true; panelAt = Date.now(); logLine('panel_open', {}); if (VOICE_OK) send({ type: 'voice_mics' }); Promise.all([refreshAuth(), signedIn.get('local') && syncLocal(), tts().local && speech.checkLocal()]).catch(() => {}).finally(() => { refreshPlan(); panel(); refreshCatalogs(); }); }
   else if (m.type === 'diagnostics') { shellInfo?.(m); shellInfo = null; }
@@ -3183,6 +3242,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
 }).on('close', () => {
   // The app quit (or is restarting for an update): save a reply still running, let the last saves land, never hang.
   if (busy) syncSession();
+  managedController?.abort(); managedLlama?.stop();
   agents.stopAll();
   mcp.dispose();
   closeSpare();
@@ -3206,7 +3266,7 @@ updateModelPicks(config);
 ensureModel();
 refreshCatalogs();
 // The first request after launch gets a warm Claude Code too.
-if (config.onboarded) warmUp();
+if (config.onboarded && !isManaged(config.model)) warmUp();
 // Due commitments turn into a nudge, but only when Sidekick isn't mid-conversation.
 async function remindTick() {
   if (busy || queued || loggingIn || onboarding) { reminderRetry(); return; }
@@ -3334,42 +3394,83 @@ if (!config.onboarded) send({ type: 'onboarding' });
   if (w.open) setTimeout(() => openPanel('whatsnew'), 2500);
 }
 
-let managedLlama = null, managedInstalling = false;
+async function stopManaged() {
+  const run = managedLlama; managedLlama = null;
+  if (!run) return;
+  const exited = run.child.exitCode != null || run.child.signalCode;
+  if (!exited) {
+    const done = new Promise(resolve => run.child.once('exit', resolve));
+    run.stop();
+    await Promise.race([done, new Promise(resolve => setTimeout(resolve, 3000))]);
+  }
+}
+function managedExecutable() {
+  return process.env.ROAMGPT_LLAMA_SERVER || path.join(path.dirname(process.env.ROAMIES_EXE || process.execPath), 'llama', process.platform === 'win32' ? 'llama-server.exe' : 'llama-server');
+}
+async function activateManaged(entry, requested = entry.context, report = () => {}) {
+  const model = modelPath(managedDirectory, entry.repo, entry.file), executable = managedExecutable();
+  if (!existsSync(executable)) throw Error('The bundled llama.cpp runtime is missing. Install the Windows x64 RoamGPT beta.');
+  if (!await validGGUF(model, entry.bytes)) throw Error('Model file is missing or damaged. Download it again.');
+  if (busy) throw Error('Wait for the current reply to finish.');
+  const context = contextSize(requested, entry.maxContext);
+  if (managedLlama?.entry.key === entry.key && managedLlama.context === context && managedLlama.child.exitCode == null && !managedLlama.child.signalCode) {
+    entry.context = requested === 'auto' ? 'auto' : context; saveConfig(); registerManaged(); menu(); return;
+  }
+  if (managedLlama) await stopManaged();
+  agent = null;
+  const hw = await hardwareSnapshot();
+  const gpuLayers = preferredGpuLayers(entry.bytes, hw);
+  const opts = { executable, model, alias: entry.key, context, gpuLayers, signal: managedController?.signal };
+  report({ status: 'Loading local model…' });
+  let run;
+  try { run = await launchLocal(opts); }
+  catch (e) {
+    if (!gpuLayers || opts.signal?.aborted) throw e;
+    report({ status: 'GPU loading failed; trying CPU…' });
+    run = await launchLocal({ ...opts, gpuLayers: 0 });
+  }
+  entry.maxContext = Math.min(200000, run.maxContext || entry.maxContext || context);
+  entry.context = requested === 'auto' ? 'auto' : context;
+  managedLlama = { ...run, entry, context };
+  dropLearn(); routeBack();
+  config.provider = 'local'; config.model = managedId(entry.key);
+  config.lastModels = { ...config.lastModels, local: config.model };
+  saveConfig(); registerManaged(); menu();
+}
 async function managedHF(m) {
-  const emit = (data) => send({ type: 'panel', msg: { kind: 'hf_result', ...data } });
+  const emit = data => send({ type: 'panel', msg: { kind: 'hf_result', request: m.request, ...data } });
   try {
-    if (m.type === 'hf_search') return emit({ models: await searchGGUF(m.query, m.token) });
-    if (m.type === 'hf_files') return emit({ files: await modelFiles(m.repo, m.token), repo: m.repo });
-    if (managedInstalling || busy) throw Error('Wait for the current request or installation to finish.');
-    managedInstalling = true;
+    if (m.type === 'hf_search') return emit({ models: await searchGGUF(m.query, m.token, AbortSignal.timeout(25000)) });
+    if (m.type === 'hf_files') return emit({ files: await modelFiles(m.repo, m.token, AbortSignal.timeout(25000)), repo: m.repo });
+    if (m.type === 'hf_cancel') { managedController?.abort(); return; }
+    if (managedInstalling || busy || queued) throw Error('Wait for the current request or installation to finish.');
+    managedInstalling = true; managedController = new AbortController(); panel();
     try {
-      const directory = path.join(DATA_DIR, 'models');
-      const executable = process.env.ROAMGPT_LLAMA_SERVER || path.join(path.dirname(process.execPath), 'llama', 'llama-server.exe');
-      const model = await downloadGGUF({ id: m.repo, file: m.file, directory, token: m.token, progress: p => emit({ progress: p }) });
-      const projector = m.projector ? await downloadGGUF({ id: m.repo, file: m.projector, directory, token: m.token }) : undefined;
-      if (managedLlama) managedLlama.kill();
-      const hw = await hardwareSnapshot();
-      const child = startLlama({ executable, model, projector, gpuLayers: hw.gpus.length ? 99 : 0 });
-      managedLlama = child;
-      let failure = null;
-      child.on('error', e => { failure = e.message; });
-      child.stdout?.resume(); child.stderr?.resume();
-      const baseUrl = 'http://127.0.0.1:17891/v1';
-      let ready = false;
-      for (let i=0;i<120;i++) {
-        if (failure || child.exitCode !== null) throw Error(failure || 'Local engine exited');
-        try { const res = await fetch(baseUrl + '/models', { signal: AbortSignal.timeout(1000) }); if (res.ok) { ready = true; break; } } catch {}
-        await new Promise(resolve => setTimeout(resolve,1000));
+      let entry;
+      if (m.type === 'hf_install') {
+        if (!existsSync(managedExecutable())) throw Error('The bundled local runtime is missing from this build.');
+        const key = modelKey(m.repo, m.file);
+        const model = await downloadGGUF({ id: m.repo, file: m.file, directory: managedDirectory, token: m.token,
+          signal: managedController.signal, progress: p => emit({ progress: p }) });
+        entry = managedModels().find(x => x.key === key) || { key, repo: m.repo, file: m.file, context: 4096, maxContext: 4096 };
+        entry.bytes = (await fs.stat(model)).size;
+        config.hfModels = [...managedModels().filter(x => x.key !== key), entry];
+        saveConfig(); registerManaged(); panel(); // installed even when the runtime cannot load it
+      } else {
+        entry = managedModels().find(x => x.key === m.key);
+        if (!entry) throw Error('Model not found. Download it first.');
       }
-      if (!ready) throw Error('Local engine did not become ready');
-      let saved = (config.localServers || []).find(s => s.baseUrl === baseUrl);
-      if (!saved) { await addServer({ label: 'RoamGPT Local', baseUrl, images: !!projector }); saved = (config.localServers || []).find(s => s.baseUrl === baseUrl); }
-      if (!saved) throw Error('Local engine started but registration failed');
-      await connectServer(saved.id);
-      const selected = local.status.get(saved.id)?.models?.[0];
-      if (!selected) throw Error('Model does not advertise the vision and tool capabilities required for desktop control.');
-      config.provider = 'local'; config.model = selected.id; agent = null; saveConfig(); menu();
-      emit({ installed: true });
-    } finally { managedInstalling = false; }
-  } catch (e) { emit({ error: String(e.message || e) }); }
+      if (m.type === 'hf_remove') {
+        if (managedLlama?.entry.key === entry.key) { await stopManaged(); agent = null; }
+        await fs.rm(modelPath(managedDirectory, entry.repo, entry.file), { force: true });
+        config.hfModels = managedModels().filter(x => x.key !== entry.key);
+        // Rebuild the registry without the removed model.
+        await syncLocal(); await refreshAuth();
+        if (config.model === managedId(entry.key)) { config.model = null; config.provider = null; ensureModel(); }
+        saveConfig(); menu(); return emit({ installed: true, status: 'Model removed.' });
+      }
+      await activateManaged(entry, m.type === 'hf_context' ? m.context : entry.context, emit);
+      emit({ installed: true, status: 'Local model ready. You can chat now.' });
+    } finally { managedInstalling = false; managedController = null; panel(); }
+  } catch (e) { emit({ error: String(e.message || e) }); panel(); }
 }

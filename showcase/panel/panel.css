@@ -569,3 +569,27 @@ body { font-family:system-ui,sans-serif; letter-spacing:normal; }
 @keyframes rg-breathe { 50% { filter: drop-shadow(0 0 7px #70baff); transform: translateY(-2px); } }
 .rg-robot[data-busy="true"] { animation: rg-breathe 1.2s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .rg-robot { animation: none !important; } }
+
+/* The local catalogue lives on the Models page, keeping the conversation clear. */
+.rg-hf { display:flex; flex-direction:column; gap:12px; min-width:0; }
+.rg-hf h2 { margin:4px 0 0; }
+.rg-hf-row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 0; border-bottom:1px solid var(--line); }
+.rg-hf-row > div:first-child { min-width:0; overflow-wrap:anywhere; }
+.rg-hf-row small { display:block; color:var(--ink-3); }
+.rg-hf-results { display:flex; flex-direction:column; gap:5px; max-height:250px; overflow-y:auto; }
+.rg-hf-results button { text-align:left; white-space:normal; height:auto; min-height:32px; overflow-wrap:anywhere; justify-content:flex-start; }
+.rg-hf-choice[aria-pressed="true"] { border:1px solid var(--accent); background:var(--selected); }
+.rg-hf-status { color:var(--ink-2); font-size:var(--t-small); overflow-wrap:anywhere; }
+.rg-hf-status progress { display:block; width:100%; accent-color:var(--accent); }
+.rg-composer-controls { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 0 0; }
+.rg-current-model { flex:1; min-width:90px; max-width:100%; }
+.rg-current-model select { width:100%; text-overflow:ellipsis; }
+.rg-voice { display:flex; align-items:center; gap:6px; }
+.rg-voice svg { width:16px; height:16px; }
+.rg-voice[aria-pressed="true"] { color:var(--accent); border:1px solid var(--accent); }
+.rg-context { position:relative; font-size:var(--t-small); cursor:default; padding:8px 2px; }
+.rg-context-popup { display:none; position:absolute; bottom:100%; right:0; z-index:12; width:min(240px,70vw); padding:12px; border:1px solid var(--line-hi); border-radius:12px; background:var(--panel); box-shadow:0 5px 18px #0005; }
+.rg-context:hover .rg-context-popup, .rg-context:focus-within .rg-context-popup, .rg-current-model:hover + .rg-context .rg-context-popup { display:flex; flex-direction:column; gap:9px; }
+.rg-context-popup input { width:100%; accent-color:var(--accent); }
+.rg-model-group { position:relative; display:flex; align-items:center; gap:8px; flex:1; min-width:0; }
+.rg-model-group:hover .rg-context-popup, .rg-model-group:focus-within .rg-context-popup { display:flex; flex-direction:column; gap:9px; }

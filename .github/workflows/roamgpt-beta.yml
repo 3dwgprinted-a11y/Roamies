@@ -128,6 +128,9 @@ jobs:
           "Installed in $dir"
           $missing = @('roamies-node.exe', 'roamies-voice.exe', 'roamies-hands.exe', 'sidecar/sidekick.mjs', 'llama/llama-server.exe', 'msvcp140.dll', 'msvcp140_1.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'onnxruntime.dll') | Where-Object { -not (Test-Path (Join-Path $dir $_)) }
           if ($missing) { throw "The installed app is missing: $($missing -join ', ')" }
+          # Verify the same Hugging Face downloader and streaming chat adapter used in the app with a real Qwen.
+          node ./sidecar/test/smoke-managed-local.mjs (Join-Path $dir 'llama/llama-server.exe')
+          if ($LASTEXITCODE) { throw "Qwen local inference smoke test failed ($LASTEXITCODE)" }
           & (Join-Path $dir 'roamies-hands.exe') --self-test
           if ($LASTEXITCODE) { throw "The installed hands helper failed its self-test ($LASTEXITCODE)" }
           $ort = & (Join-Path $dir 'roamies-voice.exe') --test-ort

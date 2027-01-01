@@ -223,6 +223,7 @@
     bad: 'M22 12a10 10 0 11-20 0 10 10 0 0120 0M12 7v6m0 4v.1',
     power: 'M12 2v9M7 5a9 9 0 1010 0',
     update: 'M20 5v6h-6M4 19v-6h6M20 11a8 8 0 00-15-3m-1 5a8 8 0 0015 3',
+    mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11v1a7 7 0 0 0 14 0v-1M12 19v3M8 22h8',
     stop: 'M5 5h14v14H5z'
   };
   const icon = (name) => {
@@ -441,7 +442,7 @@
   }
   function submitQuestion(e) {
     e.preventDefault();
-    if (state.busy || pending) return;
+    if (state.busy || state.managedBusy || pending) return;
     const text = question.trim();
     if (!text) return $('question').focus();
     if (state.status.state === 'off') return show('model', true);
@@ -468,26 +469,89 @@
     requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; });
     return thread;
   }
-  const hf = { query: '', token: '', repo: '', file: '', projector: '', models: [], files: [], status: '', busy: false };
-  function hfSend(type, data) {
-    hf.busy = true; hf.status = 'Working…'; render();
-    invoke('sidecar_send', { msg: { type, token: hf.token || undefined, ...data } }).catch(e => { hf.busy = false; hf.status = String(e); render(); });
+  const hf = { query: '', token: '', repo: '', file: '', models: [], files: [], status: '', busy: false, request: 0, progress: null, context: {} };
+  function hfSend(type, data = {}) {
+    if (type === 'hf_cancel') { send({ type }); return; }
+    hf.busy = true; hf.progress = null; hf.status = type === 'hf_search' ? 'Searching Hugging Face…' : type === 'hf_files' ? 'Finding GGUF files…' : 'Working…';
+    if (type === 'hf_search') { hf.repo = ''; hf.file = ''; hf.models = []; hf.files = []; }
+    const request = ++hf.request;
+    render('hf-status');
+    invoke('sidecar_send', { msg: { type, request, token: hf.token || undefined, ...data } }).catch(e => {
+      if (request !== hf.request) return;
+      hf.busy = false; hf.status = String(e); render('hf-status');
+    });
+  }
+  const hfOpen = () => { ui.tabs.model = 'onpc'; show('model', true); };
+  const gb = bytes => Number.isFinite(bytes) ? (bytes/1e9).toFixed(2) + ' GB' : 'Unknown size';
+  function hfStatus() {
+    return el('div', { id: 'hf-status', role: 'status', tabIndex: -1, className: 'rg-hf-status' },
+      hf.progress ? el('progress', { max: hf.progress.total || undefined, value: hf.progress.total ? hf.progress.received : undefined }) : null,
+      el('span', {}, hf.status || (state.managedAvailable === false ? 'Local runtime not found. Use the Windows x64 beta.' : '')));
   }
   function hfControls() {
-    const field = (key, placeholder, type = 'text') => el('input', { type, value: hf[key], placeholder, 'aria-label': placeholder, on: { input: e => { hf[key] = e.target.value; } } });
-    const button = (label, click, disabled = hf.busy) => el('button', { type: 'button', disabled, on: { click } }, label);
-    return el('details', { open: hf.busy || !!hf.repo || !!hf.models.length },
-      el('summary', {}, 'Hugging Face · Local AI'),
-      field('query', 'Search GGUF models'), field('token', 'Optional Hugging Face token', 'password'),
-      button('Search', () => hfSend('hf_search', { query: hf.query })),
-      ...hf.models.map(m => button(m.id, () => { hf.repo = m.id; hf.file = ''; hf.projector = ''; hfSend('hf_files', { repo: m.id }); })),
-      ...hf.files.map(f => button(f.name + (f.bytes ? ' · ' + (f.bytes/1e9).toFixed(2) + ' GB' : ''), () => { if (/mmproj/i.test(f.name)) hf.projector = f.name; else hf.file = f.name; render(); })),
-      el('p', {}, 'Model: ' + (hf.file || 'Not selected') + ' | Vision: ' + (hf.projector || 'Not selected')),
-      button('Download and activate', () => hfSend('hf_install', { repo: hf.repo, file: hf.file, projector: hf.projector }), hf.busy || !hf.file),
-      el('p', { role: 'status' }, hf.status));
+    const blocked = hf.busy || state.managedBusy || state.busy;
+    const field = (key, placeholder, type = 'text') => el('input', { id: 'hf-' + key, type, value: hf[key], placeholder, 'aria-label': placeholder,
+      autocomplete: 'off', spellcheck: false, on: { input: e => { hf[key] = e.target.value; }, keydown: e => { if (e.key === 'Enter' && !blocked) hfSend('hf_search', { query: hf.query }); } } });
+    const button = (label, click, disabled = blocked, k) => btn(label, click, { disabled, k });
+    const memory = state.hardware?.ram?.freeMiB;
+    const vram = Math.max(0, ...(state.hardware?.gpus || []).map(g => g.freeMiB || 0)) * 1048576;
+    const memoryHint = f => !f.bytes || !memory ? '' : f.bytes < vram - 2*1073741824 ? ' · likely GPU fit' : f.bytes < (memory-4096)*1048576 ? ' · CPU / RAM' : ' · may exceed free memory';
+    return el('div', { className: 'group rg-hf' },
+      el('h2', {}, 'Installed models'),
+      (state.managedModels || []).length ? (state.managedModels || []).map(m => el('div', { className: 'rg-hf-row' },
+        el('div', {}, el('strong', {}, m.repo.split('/').at(-1)), el('small', {}, m.file + ' · ' + gb(m.bytes) + (state.model?.id === m.id ? ' · Selected' : ''))),
+        el('div', { className: 'row-btns' }, button(m.active && state.model?.id === m.id ? 'Loaded' : 'Load', () => hfSend('hf_load', { key: m.key }), blocked || (m.active && state.model?.id === m.id)), button('Remove', () => {
+          if (window.confirm('Remove this downloaded model from your PC?')) hfSend('hf_remove', { key: m.key });
+        })))) : el('p', { className: 'why' }, 'No models installed yet.'),
+      el('h2', {}, 'Hugging Face'),
+      el('p', { className: 'why' }, 'Search any compatible single-file GGUF model. This beta runs local text chat; screen tools and vision are not enabled for these models.'),
+      el('div', { className: 'keyform' }, el('span', { className: 'px field' }, field('query', 'Search models (e.g. Qwen, Gemma)')), button('Search', () => hfSend('hf_search', { query: hf.query }))),
+      el('details', { open: !!hf.token }, el('summary', {}, 'Access token (optional)'), el('span', { className: 'px field' }, field('token', 'Hugging Face token', 'password'))),
+      hf.models.length ? el('div', { className: 'rg-hf-results', 'aria-label': 'Search results' }, hf.models.map(m =>
+        button(m.id, () => { hf.repo = m.id; hf.file = ''; hf.files = []; hfSend('hf_files', { repo: m.id }); }, blocked, 'hf-repo-' + m.id))) : null,
+      hf.repo ? el('strong', {}, hf.repo) : null,
+      hf.files.length ? el('div', { className: 'rg-hf-results', 'aria-label': 'GGUF files' }, hf.files.map(f => el('button', {
+        className: 'px btn ghost rg-hf-choice', type: 'button', disabled: blocked, 'aria-pressed': String(hf.file === f.name),
+        on: { click: () => { hf.file = f.name; render('hf-install'); } } }, f.name + ' · ' + gb(f.bytes) + memoryHint(f)))) : null,
+      hf.repo && !hf.files.length && !hf.busy ? el('p', { className: 'why' }, 'No supported single-file GGUF found.') : null,
+      hf.file ? el('p', { className: 'why' }, 'Selected: ' + hf.file) : null,
+      hf.file ? button('Download and load', () => hfSend('hf_install', { repo: hf.repo, file: hf.file }), blocked || state.managedAvailable === false, 'hf-install') : null,
+      state.managedBusy ? button('Cancel', () => hfSend('hf_cancel'), false) : null,
+      hfStatus());
+  }
+  function localContext() {
+    const model = (state.managedModels || []).find(m => m.id === state.model?.id);
+    if (!model) return null;
+    const max = Math.max(512, Math.min(200000, model.maxContext || 4096)), min = Math.min(4096, max);
+    const remembered = hf.context[model.key] ?? model.context ?? min;
+    const value = remembered === 'auto' ? Math.min(8192, max) : Math.max(min, Math.min(max, remembered));
+    const label = el('span', { className: 'rg-context-value' }, remembered === 'auto' ? 'Auto · ' + value.toLocaleString() : value.toLocaleString() + ' tokens');
+    const range = el('input', { id: 'rg-context', type: 'range', min, max, step: 1, value, disabled: hf.busy || state.managedBusy || state.busy,
+      'aria-label': 'Context length in tokens', on: { input: e => {
+        hf.context[model.key] = Number(e.target.value); label.textContent = Number(e.target.value).toLocaleString() + ' tokens';
+      } } });
+    return el('div', { className: 'rg-context', tabIndex: 0 },
+      el('span', {}, 'Context'), el('div', { className: 'rg-context-popup' },
+        el('strong', {}, 'Context length'), label, range, el('small', {}, 'Model maximum: ' + max.toLocaleString() + ' tokens. Model weights: ' + gb(model.bytes) + '; context adds RAM/VRAM.'),
+        el('div', { className: 'row-btns' },
+          btn('Auto', () => { hf.context[model.key] = 'auto'; hfSend('hf_context', { key: model.key, context: 'auto' }); }, { disabled: hf.busy || state.managedBusy || state.busy }),
+          btn('Apply', () => hfSend('hf_context', { key: model.key, context: hf.context[model.key] ?? value }), { disabled: hf.busy || state.managedBusy || state.busy }))));
+  }
+  function composerControls() {
+    const model = defaultModel();
+    return el('div', { className: 'rg-composer-controls' },
+      el('div', { className: 'rg-model-group' }, el('span', { className: 'px field select rg-current-model' },
+        el('select', { 'aria-label': 'Active model', 'data-k': 'composer-model', disabled: state.busy || state.managedBusy,
+          on: { change: e => { if (e.target.value === '__onpc') hfOpen(); else pickModel(e); } } },
+          defaultOptions(model), el('option', { value: '__onpc' }, 'Browse local models…'))),
+      localContext()),
+      el('button', { type: 'button', className: 'px btn ghost rg-voice', 'aria-label': state.liveActive ? 'Stop continuous voice chat' : 'Start continuous voice chat',
+        title: state.liveActive ? 'Stop voice chat' : 'Start voice chat', 'aria-pressed': String(!!state.liveActive),
+        disabled: !state.liveActive && (state.busy || state.managedBusy), on: { click: () => act('live-toggle') } },
+        icon(state.liveActive ? 'stop' : 'mic'), state.liveActive ? 'Stop voice' : 'Voice'));
   }
   function home() {
-    const mac = state.os === 'mac', disabled = state.busy || !!pending;
+    const mac = state.os === 'mac', disabled = state.busy || state.managedBusy || !!pending;
     const quick = (name, label, id = name, away = true, off = false) =>
       el('button', { type: 'button', 'data-k': id, disabled: off, on: { click: () => act(id, away) } }, icon(name), label);
     const input = el('input', { id: 'question', value: question, autocomplete: 'off', maxLength: 2000, dir: 'auto',
@@ -495,7 +559,7 @@
       on: { input: (e) => { question = e.target.value; } } });
     return [
       el('div', { className: 'rg-hardware', textContent: state.hardware ? ('RAM: ' + (state.hardware.ram.usedMiB/1024).toFixed(1) + ' / ' + (state.hardware.ram.totalMiB/1024).toFixed(1) + ' GB' + (state.hardware.gpus || []).map(g => ' | ' + g.name + ': ' + (g.utilization ?? '—') + '% GPU, ' + (g.usedMiB ?? '—') + ' / ' + (g.totalMiB ?? '—') + ' MiB VRAM').join('')) : 'Hardware monitor: waiting for readings' }),
-      hfControls(),
+      btn('On This PC · Local models', hfOpen, { k: 'hf-open' }),
       chatThread(),
       el('div', { className: 'composer' },
         el('div', { className: 'rg-robot', 'data-state': state.status.state, 'data-busy': String(!!state.busy), 'aria-hidden': 'true' },
@@ -505,6 +569,7 @@
           state.askKeys && !state.busy ? el('kbd', { textContent: state.askKeys, title: 'Tap anywhere to ask' }) : null,
           el('button', { className: 'px btn primary', type: 'submit', 'data-k': 'send', disabled,
             'aria-label': state.status.state === 'off' ? 'Sign in to ask' : 'Send question' }, icon('send'))),
+        composerControls(),
         el('div', { className: 'quick' },
           (state.snap ?? mac) ? quick('snap', 'Ask about an area') : null,
           quick('list', 'Show list'),
@@ -738,15 +803,15 @@
   const SIZE_TIPS = { default: 'My full size.', small: 'I shrink to half size.', cursor: 'I turn into a small arrow.' };
   // The runnable models, one optgroup per signed-in provider, values 'provider:modelId'; `current` is the selected one ('' for none).
   // text: also the models that can't see images, in their own group per provider (subagents only).
-  const modelOptgroups = (current, text = false) => state.providers.filter((p) => p.on).flatMap((p) => [
-    p.models.length ? el('optgroup', { label: p.label }, p.models.map((m) => el('option', { value: `${p.id}:${m.id}`, textContent: m.name, selected: `${p.id}:${m.id}` === current }))) : null,
+  const modelOptgroups = (current, text = false, managed = false) => state.providers.filter((p) => p.on).flatMap((p) => [
+    p.models.some(m => managed || !m.managed) ? el('optgroup', { label: p.label }, p.models.filter(m => managed || !m.managed).map((m) => el('option', { value: `${p.id}:${m.id}`, textContent: m.name, selected: `${p.id}:${m.id}` === current }))) : null,
     text && p.textModels?.length ? el('optgroup', { label: `${p.label}, text only` },
       p.textModels.map((m) => el('option', { value: `${p.id}:${m.id}`, textContent: m.name, selected: `${p.id}:${m.id}` === current }))) : null,
   ].filter(Boolean));
   const defaultModel = () => state.model ? `${state.model.provider}:${state.model.id}` : '';
   const defaultOptions = (model) => [
     ...(!model ? [el('option', { value: '', textContent: 'Pick a model', disabled: true, selected: true })] : []),
-    ...modelOptgroups(model),
+    ...modelOptgroups(model, false, true),
   ];
   // The model a 'provider:modelId' names (undefined when it isn't listed), and its display name (the raw id when it isn't).
   const findModel = (v) => {
@@ -819,9 +884,10 @@
     // Tabs, so each part fits the window: the model you talk to, hybrid models, subagents, backups and the accounts. The
     // middle three need a signed-in account; with none, the page opens on Accounts.
     const hybrid = hybridGroup(), crew = subagentGroup(), backups = fallbackGroup();
-    const tabs = [['default', 'Default'], hybrid ? ['hybrid', 'Hybrid'] : null, crew ? ['crew', 'Subagents'] : null, backups ? ['backups', 'Backups'] : null, ['accounts', 'Accounts']].filter(Boolean);
+    const tabs = [['default', 'Default'], hybrid ? ['hybrid', 'Hybrid'] : null, crew ? ['crew', 'Subagents'] : null, backups ? ['backups', 'Backups'] : null, ['onpc', 'On This PC'], ['accounts', 'Accounts']].filter(Boolean);
     const t = pageTab('model', tabs, on.length ? 'default' : 'accounts');
     const head = el('div', { className: 'mhead' }, tabRow('Model', 'model-panel', tabs, t, (id) => { ui.tabs.model = id; }));
+    if (t === 'onpc') return [head, tabPanel('model-panel', t, hfControls())];
     if (t === 'accounts') return [head, tabPanel('model-panel', t, el('div', { className: 'group paged' }, el('div', { className: 'ghead' }, el('p', { textContent: 'Sign in, add a key or link a server.' })), box)), foot(null, nav)];
     return [head, tabPanel('model-panel', t, ...(t === 'hybrid' ? [hybrid] : t === 'crew' ? [crew] : t === 'backups' ? [backups] : [group('Chat model', null, null,
       select ?? el('p', { className: 'empty', textContent: 'Sign in on the Accounts tab first.' }),
@@ -1371,7 +1437,7 @@
     // Refit around a focused search field without replacing it or moving its caret.
     if (active?.id === 'find-facts' && !focusKey && !animate && tab === 'memory' && ui.mtab === 'facts') return refreshFacts(false);
     // Never rebuild under someone typing a key: catch up when they leave the field.
-    if (!typing && !focusKey && !animate && active?.tagName === 'INPUT' && active.closest('.pane')) { deferred = true; return; }
+    if (!typing && !focusKey && !animate && ['INPUT', 'SELECT'].includes(active?.tagName) && active.closest('.pane')) { deferred = true; return; }
     deferred = false;
     const keep = focusKey ?? active?.dataset?.k ?? (active?.closest('.pane') ? active.id : null);
     hideTip();
@@ -1405,7 +1471,7 @@
         node.after(...siblings);
       };
       updateAfter(active, ...Array.from(form.children).slice(1));
-      updateAfter(active.parentElement, composer.querySelector('.quick'));
+      updateAfter(active.parentElement, composer.querySelector('.rg-composer-controls'), composer.querySelector('.quick'));
       updateAfter(mounted, ...content.slice(composerIndex + 1));
     } else pane.replaceChildren(...(paged ? [scroller, footer].filter(Boolean) : content));
     keepGone();
@@ -1427,7 +1493,7 @@
     }
     if (keep && !typing) pane.querySelector(`[data-k="${CSS.escape(keep)}"], #${CSS.escape(keep)}`)?.focus({ preventScroll: !focusKey });
   }
-  document.addEventListener('focusout', (e) => { if (deferred && e.target.tagName === 'INPUT') setTimeout(() => deferred && render(), 0); });
+  document.addEventListener('focusout', (e) => { if (deferred && ['INPUT', 'SELECT'].includes(e.target.tagName)) setTimeout(() => deferred && render(), 0); });
   // The window changes size with the screen it opens on: as many rows as fit there.
   let resizeTimer = 0;
   addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => state && render(), 120); });
@@ -1569,12 +1635,15 @@
       if (m.state.tab) show(m.state.tab, true); // opened for a reason (asked with nothing signed in: the Model page)
     }
     else if (m.kind === 'hf_result') {
+      if (m.request != null && m.request !== hf.request) return;
       if (m.models) { hf.models = m.models; hf.files = []; hf.repo = ''; }
       if (m.files) hf.files = m.files;
-      hf.busy = !!m.progress;
-      hf.status = m.error || (m.installed ? 'Local model activated' : m.progress ? (m.progress.received / 1e6).toFixed(0) + ' MB downloaded' : 'Select a model or file');
-      if (m.installed || m.error) hf.token = '';
-      render();
+      hf.busy = !!m.progress || (!m.installed && !m.error && !!m.status);
+      hf.progress = m.progress || null;
+      hf.status = m.error || m.status || (m.installed ? 'Local model activated' : m.progress ? gb(m.progress.received) + ' downloaded' + (m.progress.total ? ' / ' + gb(m.progress.total) : '') : m.models?.length === 0 ? 'No matching models found.' : 'Select a model or file');
+      if (m.installed || m.error) { hf.token = ''; if (m.installed) hf.context = {}; }
+      if (tab === 'model' && ui.tabs.model === 'onpc') render('hf-status');
+      else { if (m.error || m.installed) note(hf.status, !!m.error); render(); }
     }
     else if (m.kind === 'asked') asked(m.id, m.error);
     else if (m.kind === 'note') note(m.text, m.bad, m.copy);
