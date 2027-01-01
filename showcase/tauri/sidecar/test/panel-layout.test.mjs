@@ -56,3 +56,40 @@ test('voice orb follows live mode, leaves the messages clear and respects reduce
   assert.match(css, /#pane-home\[data-voice-active="true"\]::after\s*\{[^}]*pointer-events:none/);
   assert.match(css, /prefers-reduced-motion:reduce\)\s*\{\s*#pane-home\[data-voice-active="true"\]::after\s*\{ animation:none/);
 });
+
+test('portrait follows microphone, processing, playback, interruption and idle', () => {
+  const code = js.slice(js.indexOf('  let faceVoice ='),js.indexOf('  function home()'));
+  const face = new Function('state','pending',code + ';return v=>{faceVoice=v;return faceAttributes()}')({},null);
+  assert.equal(face({})['data-phase'],'idle');
+  assert.equal(face({listening:true})['data-phase'],'listening');
+  assert.equal(face({processing:true})['data-phase'],'thinking');
+  assert.equal(face({playing:true})['data-phase'],'speaking');
+  assert.equal(face({playing:true,listening:true})['data-phase'],'listening');
+  for (const [feel,mood] of [['joy','happy'],['cry','sad'],['angry','grumpy'],['curious','curious'],['','calm']])
+    assert.equal(face({playing:true,feel})['data-mood'],mood);
+  assert.match(js,/className: 'composer' \}, robotFace\(\),\s*el\('form'/);
+  assert.ok(css.includes('[data-phase="listening"] { --light:70,170,255;'));
+  assert.ok(css.includes('[data-phase="speaking"] { --light:248,251,255;'));
+  assert.match(css,/prefers-reduced-motion:reduce\)\s*\{\s*#just-face/);
+});
+test('portrait follows new messages without replaying the conversation on load', () => {
+  const code = js.slice(js.indexOf('  let faceVoice ='),js.indexOf('  function home()'));
+  const turn = new Function('state','pending','$','setTimeout','clearTimeout',code +
+    ';return (row,first)=>{state.recent=[row];noticeTurn(first);return faceMood}')({},null,()=>null,()=>1,()=>{});
+  assert.equal(turn({kind:'reply',at:1,text:'Brilliant!'},true),'calm');
+  assert.equal(turn({kind:'ask',at:2,text:'How?'},false),'curious');
+  assert.equal(turn({kind:'reply',at:3,text:'Congratulations!'},false),'happy');
+  assert.equal(turn({kind:'reply',at:4,text:'😉'},false),'wink');
+  assert.equal(turn({kind:'ask',at:5,text:'I feel sad'},false),'sad');
+  assert.equal(turn({kind:'ask',at:6,text:'I feel grumpy'},false),'grumpy');
+});
+test('voice playback sends transitions only and stops polling at silence', () => {
+  const host = readFileSync(new URL('../../../roamies/host.js',import.meta.url),'utf8');
+  const code = host.slice(host.indexOf('  let faceTick'),host.indexOf('  window.__roamieHost ='));
+  const sent = []; let cleared=false,active=true;
+  const watch = new Function('Roamie','send','setInterval','clearInterval',code+';return watchFace')(
+    {voiceOut:{playing:()=>active, feel:()=> 'joy'}},msg=>sent.push(msg),()=>1,()=>{cleared=true});
+  watch(); watch(); active=false; watch();
+  assert.deepEqual(sent,[{type:'face_playback',playing:true,feel:'joy'},{type:'face_playback',playing:false,feel:''}]);
+  assert.ok(cleared);
+});

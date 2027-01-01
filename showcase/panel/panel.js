@@ -607,6 +607,48 @@
         disabled: !state.liveActive && (state.busy || state.managedBusy), on: { click: () => act('live-toggle') } },
         icon(state.liveActive ? 'stop' : 'mic'), state.liveActive ? 'Stop voice' : 'Voice'));
   }
+  // Keep the portrait decorative and independent of the existing Voice toggle.
+  let faceVoice = {}, faceMood = 'calm', moodTimer, lastRow;
+  function expression(feel) {
+    if (['sad','cry','scared','tired','concerned'].includes(feel)) return 'sad';
+    if (['angry','annoyed','shout','grumpy'].includes(feel)) return 'grumpy';
+    if (['joy','laugh','excited','happy'].includes(feel)) return 'happy';
+    if (['curious','surprised'].includes(feel)) return 'curious';
+    return 'calm';
+  }
+  function facePhase() {
+    return faceVoice.listening ? 'listening' : faceVoice.playing ? 'speaking' :
+      (faceVoice.processing || state.busy || pending) ? 'thinking' : 'idle';
+  }
+  function faceAttributes() {
+    const mood = expression(faceVoice.feel);
+    return { 'data-phase': facePhase(), 'data-mood': mood === 'calm' ? faceMood : mood };
+  }
+  function refreshFace() {
+    const node = $('just-face');
+    if (node && state) for (const [k,v] of Object.entries(faceAttributes())) node.setAttribute(k,v);
+  }
+  function noticeTurn(first) {
+    const row = state.recent?.find(r => r.kind === 'ask' || r.kind === 'reply');
+    const key = row && row.kind + ':' + row.at;
+    if (key === lastRow) return;
+    lastRow = key;
+    clearTimeout(moodTimer);
+    faceMood = 'calm';
+    if (first || !row) return;
+    const text = String(row.text || '');
+    if (/\b(sad|grief|sorry|upset|heartbroken|unwell|lonely|died|sadly)\b|😢|😭/i.test(text)) faceMood = 'sad';
+    else if (/\b(grumpy|annoyed|frustrated|angry)\b|😠/i.test(text)) faceMood = 'grumpy';
+    else if (/\b(hooray|congratulations|excited|brilliant|fantastic|yay)\b|🎉|😄/i.test(text)) faceMood = 'happy';
+    else if (row.kind === 'ask') faceMood = 'curious';
+    else if (/😉|\b(joking|wink)\b/i.test(text)) faceMood = 'wink';
+    moodTimer = setTimeout(() => { faceMood = 'calm'; refreshFace(); }, 2400);
+  }
+  function robotFace() {
+    const part = (name,...kids) => el('span',{className:'jf-'+name},...kids);
+    return el('div',{id:'just-face','aria-hidden':'true',...faceAttributes()},
+      part('head',part('visor',part('eye left'),part('eye right'),part('mouth'))));
+  }
   function home() {
     const mac = state.os === 'mac', disabled = state.busy || state.managedBusy || !!pending;
     const quick = (name, label, id = name, away = true, off = false) =>
@@ -616,7 +658,7 @@
       on: { input: (e) => { question = e.target.value; } } });
     return [
       chatThread(),
-      el('div', { className: 'composer' },
+      el('div', { className: 'composer' }, robotFace(),
         el('form', { className: 'ask-box', on: { submit: submitQuestion } }, input,
           state.askKeys && !state.busy ? el('kbd', { textContent: state.askKeys, title: 'Tap anywhere to ask' }) : null,
           el('button', { className: 'px btn primary', type: 'submit', 'data-k': 'send', disabled,
@@ -1643,8 +1685,12 @@
   }, true);
 
   window.__panel = (m) => {
+    if (m.kind === 'face_voice') { faceVoice = m.voice; refreshFace(); return; }
     if (m.kind === 'state') {
       const first = !state; state = m.state;
+      faceVoice = state.faceVoice || {};
+      noticeTurn(first);
+      refreshFace();
       if (m.state.mtab === 'facts' || m.state.mtab === 'commits') ui.mtab = m.state.mtab;
       if (ui.arm && !document.querySelector(`[data-k="${CSS.escape(ui.arm)}"]`)) ui.arm = null;
       render(null, first);

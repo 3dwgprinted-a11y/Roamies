@@ -1573,6 +1573,9 @@ function startLive(why) {
 }
 function endLive(why) {
   if (!live.on) return;
+  if (why === 'panel' || why === 'esc' || why === 'stop') {
+    Object.assign(faceVoice,{listening:false,processing:false,playing:false,feel:''}); sendFace();
+  }
   logLine('live', { end: why, turns: live.turns, secs: Math.round((Date.now() - live.startedAt) / 1000) });
   clearInterval(live.timer);
   Object.assign(live, { on: false, ending: false, waiting: false, timer: null });
@@ -1580,6 +1583,10 @@ function endLive(why) {
 }
 // The agents' news waits for a quiet moment (desk.tick): nothing running or queued, not listening, the last reply
 // typed out and said (reply_said, or 90 s), no field open, and none of that changing for 1.5 s.
+const faceVoice = {listening:false, processing:false, playing:false, feel:''};
+function sendFace() {
+  if (panelOpen) send({type:'panel',msg:{kind:'face_voice',voice:{...faceVoice}}});
+}
 let voiceBusy = false, saidPending = false, saidCap = null;
 const desk = newsDesk({
   gates: () => ({ busy, queued, barOpen: !!barAsk, voice: voiceBusy, saidPending, autoListen: !!autoTurn, asking: pending.size > 0, onboarding, intro: !!intro, loggingIn: !!loggingIn }),
@@ -2496,7 +2503,7 @@ function panelState() {
     }),
     loggingIn,
     hardware, managedDirectory: managedDownloadDirectory(), managedPicker: process.platform === 'win32', managedModels: managedModels().map(m => ({ ...m, path: entryPath(m, managedDirectory), id: managedId(m.key), active: managedLlama?.entry.key === m.key && managedLlama?.child.exitCode == null })),
-    managedBusy: managedInstalling, managedAvailable: existsSync(managedExecutable()), liveActive: live.on,
+    managedBusy: managedInstalling, managedAvailable: existsSync(managedExecutable()), liveActive: live.on, faceVoice: {...faceVoice},
     liveReady: VOICE_OK && voiceReady() && !!config.voice && speech.on,
     recent: activity.recent, recentActivity: config.recentActivity !== false,
     usage: today.requests ? today : null,
@@ -2584,6 +2591,11 @@ const PRIVACY = { microphone: 'Privacy_Microphone', speech: 'Privacy_SpeechRecog
 let mics = { list: [], auto: '' };
 const micPick = () => send({ type: 'voice_mic', id: config.mic ?? '' });
 function onVoice(m) {
+  if (['voice_state','voice_error','voice','voice_ready'].includes(m.type)) {
+    faceVoice.listening = m.state === 'listening';
+    faceVoice.processing = m.state === 'processing';
+    sendFace();
+  }
   if (m.type === 'voice_state') { voiceBusy = m.state === 'listening' || m.state === 'processing'; stir(); }
   // Live conversation: a take the wake word started begins one (when it's switched on); a listen after a reply that
   // ends with no words ends it (they went quiet, or pressed Esc).
@@ -3201,6 +3213,11 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     send({ type: 'listen', wait: live.on ? LIVE_WAIT : autoListenOn() ? listenSecs() : 8 });
   }
   else if (m.type === 'feedback') { if (m.good === true) onFeedback('good', '', 'button'); else wrongButton().catch((e) => console.error('feedback', e)); }
+  else if (m.type === 'face_playback') {
+    faceVoice.playing = m.playing === true;
+    faceVoice.feel = faceVoice.playing && typeof m.feel === 'string' ? m.feel.slice(0,24) : '';
+    sendFace();
+  }
   else if (m.type === 'reply_said') { live.last = Date.now(); if (!busy) { holdWake(false); saidPending = false; clearTimeout(saidCap); stir(); } }
   else if (m.type === 'listen_cancel') { autoTurn = null; endLive('esc'); send({ type: 'listen_cancel' }); } // Esc while the mic is on
   // A link clicked on the research card: web and mail links only.

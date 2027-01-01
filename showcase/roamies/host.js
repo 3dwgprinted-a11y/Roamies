@@ -578,12 +578,24 @@
     return { x: Math.round(x), y: Math.round(y) };
   };
 
+  // Sample only during playback. Send transitions, never audio or transcripts.
+  let faceTick = null, lastFace = '';
+  function watchFace() {
+    const playing = !!Roamie.voiceOut?.playing?.();
+    const feel = playing ? Roamie.voiceOut?.feel?.() || '' : '';
+    const key = playing ? 'playing:' + feel : '';
+    if (key !== lastFace) { lastFace = key; send({type:'face_playback',playing,feel}); }
+    if (playing && !faceTick) faceTick = setInterval(watchFace,120);
+    if (!playing && faceTick) { clearInterval(faceTick); faceTick = null; }
+  }
   window.__roamieHost = (m) => {
     Roamie.wake?.(); // the frame loop naps while the sidekick is hidden
     if (m.kind === 'speech') {
       // Discard buffered chunks until the sidecar acknowledges stop (also sent before a new voice).
       if (m.stop) stoppingVoice = false;
       if (!stoppingVoice || m.end) Roamie.voiceOut?.handle(m);
+      watchFace();
+      if (m.pcm && !faceTick) setTimeout(watchFace, 120);
       return;
     }
     if (m.kind === 'volume') { Roamie.voiceOut?.setVolume(m.v); if (Roamie.sfx) Roamie.sfx.volume = m.v; return; }
