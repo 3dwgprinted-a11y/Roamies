@@ -460,7 +460,9 @@
       const mine = row.kind === 'ask';
       const bubble = el('div', { dir: 'auto', textContent: row.text });
       Object.assign(bubble.style, { alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: '85%', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', padding: '10px 14px', borderRadius: '16px', background: mine ? 'rgba(100,175,255,.20)' : 'rgba(128,128,128,.12)' });
-      thread.append(el('span', { textContent: mine ? 'You' : 'RoamGPT', style: 'font-size:11px;opacity:.75;align-self:' + (mine ? 'flex-end' : 'flex-start') }), bubble);
+      const author = el('span', { textContent: mine ? 'You' : 'RoamGPT' });
+      Object.assign(author.style, { fontSize: '11px', opacity: '.75', alignSelf: mine ? 'flex-end' : 'flex-start' });
+      thread.append(author, bubble);
     }
     if (!rows.length) thread.append(el('p', { textContent: 'Start a conversation with RoamGPT.' }));
     requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; });
@@ -1387,7 +1389,15 @@
     pane.classList.toggle('paged', paged);
     if (typing) {
       // Keep the live input attached for composition, selection and native undo.
-      const [composer, ...rest] = content, form = composer.querySelector('form'), input = form.querySelector('input');
+      const composerIndex = content.findIndex(node => node.classList.contains('composer'));
+      const composer = content[composerIndex], form = composer.querySelector('form'), input = form.querySelector('input');
+      const mounted = active.closest('.composer');
+      // The hardware monitor, model browser and chat thread now precede the composer.
+      // Refresh both sides without detaching the focused input.
+      while (mounted.previousElementSibling) mounted.previousElementSibling.remove();
+      mounted.before(...content.slice(0, composerIndex));
+      const robot = mounted.querySelector('.rg-robot');
+      if (robot) robot.replaceWith(composer.querySelector('.rg-robot'));
       active.placeholder = input.placeholder;
       active.setAttribute('aria-label', input.getAttribute('aria-label'));
       const updateAfter = (node, ...siblings) => {
@@ -1396,7 +1406,7 @@
       };
       updateAfter(active, ...Array.from(form.children).slice(1));
       updateAfter(active.parentElement, composer.querySelector('.quick'));
-      updateAfter(active.closest('.composer'), ...rest);
+      updateAfter(mounted, ...content.slice(composerIndex + 1));
     } else pane.replaceChildren(...(paged ? [scroller, footer].filter(Boolean) : content));
     keepGone();
     fit();
