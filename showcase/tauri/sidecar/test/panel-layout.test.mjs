@@ -43,3 +43,10 @@ test('mascot and appearance are absent but desktop assistance and voice controls
   assert.match(host,/m.kind === 'voice'/);
   assert.match(host,/id: 'panel'/);
 });
+
+test('Windows minimize is left of maximize with matching grey buttons', () => {
+  assert.match(js,/controls\.append\(minimize\)[\s\S]*controls\.append\(control\)/);
+  assert.match(js,/invoke\('panel_minimize'\)/);
+  assert.match(css,/#head-minimize, #head-maximize \{[^}]*background:#454545/);
+  assert.match(css,/#head-minimize:hover, #head-maximize:hover/);
+});

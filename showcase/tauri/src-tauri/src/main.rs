@@ -740,6 +740,12 @@ fn panel_hide(app: AppHandle) {
     hide_panel(&app, "panel");
 }
 
+#[tauri::command]
+fn panel_minimize(app: AppHandle) -> Result<(), String> {
+    let w = app.get_webview_window(PANEL_LABEL).ok_or("Panel unavailable")?;
+    w.minimize().map_err(|e| e.to_string())
+}
+
 /// Toggle the panel between its compact placement and native maximized size.
 #[tauri::command]
 fn panel_toggle_maximize(app: AppHandle) -> Result<bool, String> {
@@ -901,6 +907,11 @@ pub(crate) fn hide_panel(app: &AppHandle, why: &'static str) {
 fn show_panel(app: &AppHandle, rect: Option<tauri::Rect>, toggle: bool) {
     let existing = app.get_webview_window(PANEL_LABEL);
     if let Some(w) = &existing {
+        if w.is_minimized().unwrap_or(false) {
+            let _ = w.unminimize();
+            let _ = w.set_focus();
+            return;
+        }
         if w.is_visible().unwrap_or(false) {
             // On its way out: a toggle lets it go, an open brings it back.
             let closing = PANEL_CLOSING.load(Ordering::SeqCst);
@@ -930,12 +941,12 @@ fn show_panel(app: &AppHandle, rect: Option<tauri::Rect>, toggle: bool) {
                 .inner_size(PANEL_W, PANEL_H)
                 .resizable(true)
                 .maximizable(true)
-                .minimizable(false)
+                .minimizable(cfg!(target_os = "windows"))
                 .decorations(false)
                 // macOS: the first click acts even while another app is active, instead of only activating Roamies.
                 .accept_first_mouse(true)
                 .always_on_top(true)
-                .skip_taskbar(true)
+                .skip_taskbar(!cfg!(target_os = "windows"))
                 .visible_on_all_workspaces(true)
                 // Transparent, so it opens and closes as its own shape (panel.css draws the frame).
                 // No native shadow: macOS works it out from the drawn pixels and would trail the animation.
@@ -954,7 +965,11 @@ fn show_panel(app: &AppHandle, rect: Option<tauri::Rect>, toggle: bool) {
                                 return;
                             }
                             *PANEL_BLURRED.lock().unwrap() = Some(Instant::now());
-                            if !app2.get_webview_window(PANEL_LABEL).and_then(|w| w.is_maximized().ok()).unwrap_or(false) { hide_panel(&app2, "blur"); }
+                            if let Some(panel) = app2.get_webview_window(PANEL_LABEL) {
+                                if !panel.is_minimized().unwrap_or(false) && !panel.is_maximized().unwrap_or(false) {
+                                    hide_panel(&app2, "blur");
+                                }
+                            }
                         }
                     });
                     w
@@ -2260,7 +2275,7 @@ fn main() {
         .manage(TalkChord(Mutex::new(vec!["control".into(), "option".into()])))
         .manage(VoiceModel(Mutex::new(None)))
         .manage(PermGuide(Mutex::new(None)))
-        .invoke_handler(tauri::generate_handler![buddy, ink_wait, set_hot, set_hit_rects, sidecar_send, set_typing, perm_status, perm_request, perm_guide, screen_check, open_settings, onboarding_finish, guide_close, panel_hide, panel_toggle_maximize, panel_scale, esc_watch, relaunch, focus_guide, guide_aside, drag_window])
+        .invoke_handler(tauri::generate_handler![buddy, ink_wait, set_hot, set_hit_rects, sidecar_send, set_typing, perm_status, perm_request, perm_guide, screen_check, open_settings, onboarding_finish, guide_close, panel_hide, panel_minimize, panel_toggle_maximize, panel_scale, esc_watch, relaunch, focus_guide, guide_aside, drag_window])
         .on_menu_event(|app, e| match e.id.as_ref() {
             "quit" => app.exit(0),
             "restart" => spawn_sidecar(app),

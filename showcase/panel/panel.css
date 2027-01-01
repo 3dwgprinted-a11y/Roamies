@@ -602,23 +602,24 @@ body { font-family:system-ui,sans-serif; letter-spacing:normal; }
 .rg-hf-row { flex-wrap:wrap; }
 
 /* A fixed top-bar layout: title, live readings, update, maximize, and the rightmost close button. */
-.head { grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) auto 32px 32px; gap:8px; align-items:center; }
+.head { grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) auto auto 32px; gap:8px; align-items:center; }
 .head-text { grid-column:1; grid-row:1; }
 #header-hardware { grid-column:2; grid-row:1; padding:0; opacity:1; display:flex; flex-wrap:wrap; gap:4px 10px; align-items:center; justify-content:center; color:var(--ink-2); min-width:0; font-size:11px; }
 .rg-stat { display:inline-flex; align-items:baseline; flex-wrap:wrap; gap:4px; min-width:0; overflow-wrap:anywhere; }
 .rg-stat b { font-weight:600; color:var(--ink-3); }
 #head-update { grid-column:3; grid-row:1; }
-#head-maximize { grid-column:4; grid-row:1; }
+.window-controls { grid-column:4; grid-row:1; display:flex; gap:8px; }
 #head-close { grid-column:5; grid-row:1; justify-self:end; background:#454545; color:#f1f1f1; height:30px; width:30px; min-height:30px; min-width:30px; padding:5px; border-radius:5px; }
 #head-close:hover { background:#606060; color:#fff; }
-#head-maximize { min-width:30px; min-height:30px; padding:3px; }
+#head-minimize, #head-maximize { width:30px; height:30px; min-width:30px; min-height:30px; padding:3px; border-radius:5px; background:#454545; color:#f1f1f1; display:grid; place-items:center; }
+#head-minimize:hover, #head-maximize:hover { background:#606060; color:#fff; }
 #pane-home .rg-thread { flex:1 1 auto; min-height:0; max-height:none!important; }
 #pane-activity .feed { display:flex; flex-direction:column; gap:10px; min-height:0; }
 #pane-activity #activity { overflow-y:auto; }
 @media(max-width:760px) {
-  .head { grid-template-columns:minmax(0,1fr) auto 32px 32px; padding:8px 12px; }
+  .head { grid-template-columns:minmax(0,1fr) auto auto 32px; padding:8px 12px; }
   #head-update { grid-column:2; }
-  #head-maximize { grid-column:3; }
+  .window-controls { grid-column:3; }
   #head-close { grid-column:4; }
   #header-hardware { grid-column:1/-1; grid-row:2; justify-content:flex-start; border-top:1px solid var(--line); padding-top:6px; }
 }

@@ -21,7 +21,21 @@
     control.textContent = /Windows/i.test(navigator.userAgent) ? '❐' : '□';
     control.title = 'Maximize / restore';
     control.setAttribute('aria-label', 'Maximize or restore window');
-    $('head-close').before(control);
+    const controls = document.createElement('div');
+    controls.className = 'window-controls';
+    if (/Windows/i.test(navigator.userAgent)) {
+      const minimize = document.createElement('button');
+      minimize.type = 'button';
+      minimize.id = 'head-minimize';
+      minimize.className = control.className;
+      minimize.textContent = '−';
+      minimize.title = 'Minimize window';
+      minimize.setAttribute('aria-label', minimize.title);
+      minimize.addEventListener('click', () => invoke('panel_minimize').catch(error => console.error('Minimize failed', error)));
+      controls.append(minimize);
+    }
+    controls.append(control);
+    $('head-close').before(controls);
     control.addEventListener('click', async () => {
       control.disabled = true;
       try {
