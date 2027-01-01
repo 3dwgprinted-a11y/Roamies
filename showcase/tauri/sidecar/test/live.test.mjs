@@ -39,7 +39,8 @@ assert.ok(LIVE_WAIT >= 3 && LIVE_WAIT <= 15, 'within what the voice helper allow
     voiceReady: () => true, VOICE_ON: () => true, intro: false, liveOK: () => true,
     Date: { now: () => now }, LIVE_IDLE: 60_000, busy: false, voiceBusy: false, saidPending: false,
     setInterval: f => { tick = f; return 1; }, clearInterval: () => {}, logLine: () => {},
-    ui: m => messages.push(m), panel: () => {} };
+    ui: m => messages.push(m), panel: () => {},
+    faceVoice: { listening: true, processing: true, playing: true, feel: 'test' }, sendFace: () => {} };
   const controls = vm.runInNewContext(lifecycle + '\n({ startLive, endLive })', modes);
   controls.startLive('panel');
   assert.equal(modes.live.manual, true);
@@ -47,6 +48,10 @@ assert.ok(LIVE_WAIT >= 3 && LIVE_WAIT <= 15, 'within what the voice helper allow
   assert.equal(modes.live.on, true, 'button-started chat stays open during silence');
   controls.endLive('panel');
   assert.equal(modes.live.on, false, 'button stops the live session');
+  assert.equal(modes.faceVoice.listening, false);
+  assert.equal(modes.faceVoice.processing, false);
+  assert.equal(modes.faceVoice.playing, false);
+  assert.equal(modes.faceVoice.feel, '');
   controls.startLive('wake');
   assert.equal(modes.live.manual, false);
   now += 120_000; tick();
