@@ -95,6 +95,13 @@ const ui = (msg) => {
     if (guideVoices.has(msg.id)) { if (msg.end) guideVoices.delete(msg.id); return send({ type: 'onboard', msg }); }
   }
   if (intro && msg.kind === 'agent') return send({ type: 'onboard', msg: { kind: 'chat', e: msg.e } });
+  if (msg.kind === 'agent' && busy && isManaged(config.model)) {
+    const e = msg.e;
+    if (e.type === 'text') { send({ type: 'panel', msg: { kind: 'chat_delta', text: e.text } }); return; }
+    if (e.type === 'start') send({ type: 'panel', msg: { kind: 'chat_start' } });
+    if (!['start', 'done', 'error'].includes(e.type)) return;
+    if (e.type === 'error') msg = { kind: 'agent', e: { type: 'done' } };
+  }
   send({ type: 'ui', msg });
 };
 const ob = (msg) => send({ type: 'onboard', msg });
@@ -1804,6 +1811,10 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     }
   } finally {
     watch?.stop();
+    if (isManaged(config.model)) {
+      ui({ kind: 'agent', e: { type: 'done' } });
+      if (controller.signal.aborted && lastReply?.trim() && !intro) activity.replied(lastReply);
+    }
     busy = false; turnVoice = null; turnImage = null;
     if (controller.signal.aborted) holdWake(false); // stopped: let go of the wake hold now, not when the reply would have ended
     stir(); saidCap = setTimeout(() => { saidPending = false; holdWake(false); stir(); }, 90_000);
