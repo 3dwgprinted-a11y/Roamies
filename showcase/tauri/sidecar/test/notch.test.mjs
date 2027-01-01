@@ -224,9 +224,11 @@ R.notch.close(); flush(); frames();
   assert.equal(R.notch.active, true, 'back out in the new style');
   await new Promise((r) => setTimeout(r, 2800));
   for (let i = 0; i < 3; i++) rafs.splice(0).forEach((f) => f(performance.now()));
-  assert.equal(R.notch.active, false, 'and it still folds away');
+  assert.equal(R.notch.active, true, 'the persistent capsule stays visible after hello');
+  R.notch.close(); flush(); frames();
+  assert.equal(R.notch.active, false, 'explicit dismissal still closes it');
 }
-// Keep Replies Up (#213): a reply stays until it's clicked away or Esc, however long it's been; off, it folds away.
+// RoamGPT keeps the capsule visible regardless of the upstream Keep Replies Up preference.
 {
   const later = (ms) => { for (let i = 0; i < 3; i++) rafs.splice(0).forEach((f) => f(performance.now() + ms)); };
   R.keepReplies = true;
@@ -237,7 +239,9 @@ R.notch.close(); flush(); frames();
   R.keepReplies = false;
   R.notch.begin(); R.notch.text('A short one.'); R.notch.done();
   later(60_000);
-  assert.equal(R.notch.active, false, 'folds away once read');
+  assert.equal(R.notch.active, true, 'remains visible once read');
+  R.notch.close(); flush(); frames();
+  assert.equal(R.notch.active, false, 'explicit dismissal closes the reply');
 }
 // Text can move to a separate card while the same voice is still queued or between chunks.
 for (const style of ['drop', 'spread']) {
@@ -257,12 +261,13 @@ for (const style of ['drop', 'spread']) {
   playing = true; advance(6000); playing = false; advance(12000);
   assert.equal(capsule.dataset.mode, 'talk', 'long pause between chunks');
   ended = playing = true; advance(18000); assert.ok(R.notch.active, 'last chunk still playing');
-  playing = false; advance(20000); assert.equal(R.notch.active, false, 'empty capsule closes after playback');
+  playing = false; advance(20000); assert.equal(R.notch.active, true, 'persistent capsule stays visible after playback');
+  R.notch.close();
   flush(); frames();
   ended = false; R.notch.say('Ready.', 's1'); advance(30000);
   assert.ok(R.notch.active); ended = true; advance(30100);
   assert.equal(capsule.querySelector('.nc-label').textContent, 'Done');
-  advance(35000); assert.equal(R.notch.active, false);
+  advance(35000); assert.equal(R.notch.active, true, 'spoken reply remains visible');
   delete R.voiceOut;
 }
 // Regression (#134): Linux's WebKitGTK drew the liquid pour (SVG blur and threshold filters) as a solid black shape
