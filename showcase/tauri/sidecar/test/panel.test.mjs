@@ -22,8 +22,15 @@ window.HTMLInputElement.prototype.setSelectionRange = function (start, end) {
   this.selectionEnd = end;
 };
 const timers = [];
+// Model the WebView's localStorage in the Node VM, with browser-compatible string values.
+const storage = new Map();
+const localStorage = {
+  getItem: key => storage.get(String(key)) ?? null,
+  setItem: (key, value) => storage.set(String(key), String(value)),
+  removeItem: key => storage.delete(String(key)),
+};
 vm.runInNewContext(read('../../../panel/panel.js'), {
-  window, document, CSS: { escape: id => id.replaceAll(':', '\\:') }, navigator: { platform: 'MacIntel' },
+  window, document, localStorage, CSS: { escape: id => id.replaceAll(':', '\\:') }, navigator: { platform: 'MacIntel' },
   URLSearchParams, location: { search: '?many' }, addEventListener: noop,
   requestAnimationFrame: noop, matchMedia: () => ({ matches: true }),
   fetch: async () => ({ json: async () => ({ updates: [] }) }),
@@ -64,6 +71,9 @@ assert.equal($('#question'), composing, 'live refresh keeps the composing input 
 assert.equal($('.ask-box button').disabled, true, 'controls still reflect the live state');
 assert.equal($('#question').selectionStart, 2);
 assert.equal($('#activity').scrollTop, 53);
+assert.ok($('.rg-hardware') && $('.rg-thread'), 'live refresh retains hardware and chat displays');
+assert.equal($('.rg-thread').nextElementSibling, $('.composer'), 'chat stays above the mounted composer');
+assert.equal(localStorage.getItem('roamgpt.activity.v1'), null, 'history is not saved by default');
 submit();
 assert.equal(requests(), 0);
 refresh({ status: { state: 'off', text: 'Not signed in' }, model: null });
