@@ -42,7 +42,8 @@ export async function modelFiles(id, token, signal, fetcher = fetch) {
 export async function validGGUF(file, bytes = null) {
   let fd;
   try {
-    if (bytes != null && (await stat(file)).size !== bytes) return false;
+    const info = await stat(file);
+    if (!info.isFile() || (bytes != null && info.size !== bytes)) return false;
     fd = await open(file, 'r');
     const b = Buffer.alloc(8);
     return (await fd.read(b, 0, 8, 0)).bytesRead === 8 && b.toString('ascii', 0, 4) === 'GGUF' && [2, 3].includes(b.readUInt32LE(4));
@@ -50,23 +51,30 @@ export async function validGGUF(file, bytes = null) {
 }
 export async function downloadGGUF({ id, file, directory, token, signal, progress = () => {}, fetcher = fetch }) {
   const target = modelPath(directory, id, file);
-  const { revision, files } = await modelInfo(id, token, signal, fetcher);
+  const metaSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(25000)]) : AbortSignal.timeout(25000);
+  const { revision, files } = await modelInfo(id, token, metaSignal, fetcher);
   const selected = files.find(f => f.name === file);
   if (!selected) throw Error('That GGUF file is not available in this repository.');
-  if (selected.bytes != null && await validGGUF(target, selected.bytes)) return target;
+  if (selected.bytes != null && await validGGUF(target, selected.bytes)) { progress({ received: selected.bytes, total: selected.bytes, speed: 0, eta: 0 }); return target; }
   await mkdir(dirname(target), { recursive: true });
   if (selected.bytes != null) {
     const disk = await statfs(dirname(target));
     if (disk.bavail * disk.bsize < selected.bytes) throw Error('Not enough disk space for this model.');
   }
   const partial = target + '.' + randomBytes(8).toString('hex') + '.part';
+  progress({ received: 0, total: selected.bytes, speed: 0, eta: null });
   const response = await checked(await fetcher(hub + '/' + repoPath(id) + '/resolve/' + revision + '/' + encodeURIComponent(file), { headers: headers(token), signal }));
   const total = selected.bytes ?? (Number(response.headers.get('content-length')) || null);
   let received = 0, at = 0;
+  const started = Date.now();
+  const report = () => {
+    const speed = received * 1000 / Math.max(1, Date.now() - started);
+    progress({ received, total, speed, eta: total && speed ? Math.max(0, (total - received) / speed) : null });
+  };
   const hash = createHash('sha256');
   const meter = new Transform({ transform(chunk, _, cb) {
     received += chunk.length; hash.update(chunk);
-    if (Date.now() - at >= 250) { at = Date.now(); progress({ received, total }); }
+    if (Date.now() - at >= 250) { at = Date.now(); report(); }
     cb(null, chunk);
   } });
   try {
@@ -76,7 +84,7 @@ export async function downloadGGUF({ id, file, directory, token, signal, progres
     if (selected.sha256 && hash.digest('hex').toLowerCase() !== selected.sha256.toLowerCase()) throw Error('Model checksum failed.');
     if (!await validGGUF(partial, total)) throw Error('Downloaded file is not a supported GGUF.');
     await rename(partial, target);
-    progress({ received, total: total ?? received });
+    progress({ received, total: total ?? received, speed: received * 1000 / Math.max(1, Date.now() - started), eta: 0 });
     return target;
   } catch (error) { await rm(partial, { force: true }); throw error; }
 }

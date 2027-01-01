@@ -1,5 +1,6 @@
 import { searchGGUF, modelFiles, downloadGGUF, modelPath, modelKey, validGGUF, launchLocal, contextSize, preferredGpuLayers } from './huggingface-local.mjs';
 import { ManagedChat } from './managed-chat.mjs';
+import { pickModelPath, importModel, entryPath } from './model-storage.mjs';
 import { hardwareSnapshot } from './hardware-local.mjs';
 // Sidekick brain: a gg-agent Agent with tools whose calls drive the sidekick's animations.
 // Talks to the Tauri shell over stdio, one JSON object per line. stdout is the protocol, so all
@@ -11,7 +12,7 @@ import { CONFIG_PATH, DATA_DIR, ROAMIES_DIR } from './datadir.mjs';
 import { ApiChat, chatHistory, LOAD_TOOLS } from './chat.mjs';
 import { updateModelPicks } from './models.mjs';
 import { ClaudeCodeAgent, claudeCodeInstaller, closeSpare } from './claudecode.mjs';
-import { SAFE, checkDrawAction, checkLink, checkMcpCall, checkOpen, checkRead, checkWrite, isYes, redactArgs } from './safety.mjs';
+import { SAFE, checkDrawAction, checkLink, checkMcpCall, checkOpen, checkRead, checkWrite, checkModelStorage, isYes, redactArgs } from './safety.mjs';
 import { agentsRoot, createAgents, holdAfterLaunch, newsDesk, wantsAgent } from './agents.mjs';
 import { agentEvents, stallWatch } from './agentstream.mjs';
 import { CATALOG_PROVIDERS, createCatalogs } from './catalogs.mjs';
@@ -230,8 +231,9 @@ const managedId = key => 'local/' + HF_ENDPOINT + '/' + key;
 const isManaged = id => typeof id === 'string' && id.startsWith('local/' + HF_ENDPOINT + '/');
 let managedLlama = null, managedInstalling = false, managedController = null;
 const managedDirectory = path.join(DATA_DIR, 'hf-models');
+const managedDownloadDirectory = () => path.isAbsolute(config.hfDirectory || '') ? config.hfDirectory : managedDirectory;
 const managedModels = () => (Array.isArray(config.hfModels) ? config.hfModels : []).filter(m => {
-  try { return m.key === modelKey(m.repo, m.file) && !!modelPath(managedDirectory, m.repo, m.file); } catch { return false; }
+  try { return !!entryPath(m, managedDirectory); } catch { return false; }
 });
 const managedEntry = id => managedModels().find(m => managedId(m.key) === id);
 function registerManaged() {
@@ -2493,7 +2495,7 @@ function panelState() {
         note: !on || !r ? '' : !r.ok ? downNote(x, r.reason) : r.models.length ? '' : noModelsNote(x, r.all, true) };
     }),
     loggingIn,
-    hardware, managedModels: managedModels().map(m => ({ ...m, id: managedId(m.key), active: managedLlama?.entry.key === m.key && managedLlama?.child.exitCode == null })),
+    hardware, managedDirectory: managedDownloadDirectory(), managedPicker: process.platform === 'win32', managedModels: managedModels().map(m => ({ ...m, path: entryPath(m, managedDirectory), id: managedId(m.key), active: managedLlama?.entry.key === m.key && managedLlama?.child.exitCode == null })),
     managedBusy: managedInstalling, managedAvailable: existsSync(managedExecutable()), liveActive: live.on,
     liveReady: VOICE_OK && voiceReady() && !!config.voice && speech.on,
     recent: activity.recent, recentActivity: config.recentActivity !== false,
@@ -3157,7 +3159,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   let m;
   try { m = JSON.parse(line); } catch { return; }
   if (m.type === 'menu') onMenu(m.id, m.via).catch((e) => console.error('menu', e));
-  else if (['hf_search','hf_files','hf_install','hf_load','hf_remove','hf_context','hf_cancel'].includes(m.type)) void managedHF(m);
+  else if (['hf_search','hf_files','hf_install','hf_load','hf_remove','hf_context','hf_cancel','hf_import','hf_choose_folder','hf_open_folder'].includes(m.type)) void managedHF(m);
   else if (m.type === 'panel_ask') panelAsk(m);
   else if (m.type === 'panel_open') { panelOpen = true; panelAt = Date.now(); logLine('panel_open', {}); if (VOICE_OK) send({ type: 'voice_mics' }); Promise.all([refreshAuth(), signedIn.get('local') && syncLocal(), tts().local && speech.checkLocal()]).catch(() => {}).finally(() => { refreshPlan(); panel(); refreshCatalogs(); }); }
   else if (m.type === 'diagnostics') { shellInfo?.(m); shellInfo = null; }
@@ -3408,9 +3410,10 @@ function managedExecutable() {
   return process.env.ROAMGPT_LLAMA_SERVER || path.join(path.dirname(process.env.ROAMIES_EXE || process.execPath), 'llama', process.platform === 'win32' ? 'llama-server.exe' : 'llama-server');
 }
 async function activateManaged(entry, requested = entry.context, report = () => {}) {
-  const model = modelPath(managedDirectory, entry.repo, entry.file), executable = managedExecutable();
+  const model = entryPath(entry, managedDirectory), executable = managedExecutable();
+  const access = checkRead(model, HOME); if (access.level !== SAFE) throw Error(access.reason);
   if (!existsSync(executable)) throw Error('The bundled llama.cpp runtime is missing. Install the Windows x64 RoamGPT beta.');
-  if (!await validGGUF(model, entry.bytes)) throw Error('Model file is missing or damaged. Download it again.');
+  if (!await validGGUF(model, entry.bytes)) throw Error('Model file is missing or damaged. Re-import or download it again.');
   if (busy) throw Error('Wait for the current reply to finish.');
   const context = contextSize(requested, entry.maxContext);
   if (managedLlama?.entry.key === entry.key && managedLlama.context === context && managedLlama.child.exitCode == null && !managedLlama.child.signalCode) {
@@ -3439,38 +3442,97 @@ async function activateManaged(entry, requested = entry.context, report = () => 
 }
 async function managedHF(m) {
   const emit = data => send({ type: 'panel', msg: { kind: 'hf_result', request: m.request, ...data } });
+  const success = status => emit({ done: true, status });
+  const permittedStorage = directory => {
+    if (directory === managedDirectory) return;
+    const result = checkModelStorage(directory, HOME);
+    if (result.level !== SAFE) throw Error(result.reason);
+  };
   try {
-    if (m.type === 'hf_search') return emit({ models: await searchGGUF(m.query, m.token, AbortSignal.timeout(25000)) });
-    if (m.type === 'hf_files') return emit({ files: await modelFiles(m.repo, m.token, AbortSignal.timeout(25000)), repo: m.repo });
+    if (m.type === 'hf_search') return emit({ done: true, models: await searchGGUF(m.query, m.token, AbortSignal.timeout(25000)) });
+    if (m.type === 'hf_files') return emit({ done: true, files: await modelFiles(m.repo, m.token, AbortSignal.timeout(25000)), repo: m.repo });
     if (m.type === 'hf_cancel') { managedController?.abort(); return; }
     if (managedInstalling || busy || queued) throw Error('Wait for the current request or installation to finish.');
     managedInstalling = true; managedController = new AbortController(); panel();
     try {
       let entry;
+      if (m.type === 'hf_choose_folder') {
+        const picked = await pickModelPath('folder', managedDownloadDirectory());
+        if (!picked) return success('Folder selection cancelled.');
+        const directory = await fs.realpath(picked);
+        if (!(await fs.stat(directory)).isDirectory()) throw Error('Choose an existing folder.');
+        permittedStorage(directory);
+        config.hfDirectory = directory; saveConfig(); panel();
+        return success('Download folder updated. Existing models stay where they are.');
+      }
+      if (m.type === 'hf_open_folder') {
+        const model = m.key ? managedModels().find(x => x.key === m.key) : null;
+        if (m.key && !model) throw Error('Model not found.');
+        const folder = model ? path.dirname(entryPath(model, managedDirectory)) : managedDownloadDirectory();
+        if (!model) { permittedStorage(folder); await fs.mkdir(folder, { recursive: true }); }
+        if (!(await fs.stat(folder)).isDirectory()) throw Error('Folder could not be found.');
+        const access = checkOpen(folder, HOME);
+        if (access.level !== SAFE) throw Error(access.reason);
+        if (process.platform === 'win32') {
+          const opened = await winOpen(folder);
+          if (opened.err) throw Error('Could not open the folder.');
+        } else openUrl(folder);
+        return success('Opened model folder.');
+      }
+      if (m.type === 'hf_import') {
+        const selected = await pickModelPath('file', managedDownloadDirectory());
+        if (!selected) return success('Import cancelled.');
+        entry = await importModel(selected, { home: HOME });
+        const prior = managedModels().find(x => {
+          const file = entryPath(x, managedDirectory);
+          return process.platform === 'win32' ? file.toLowerCase() === entry.localPath.toLowerCase() : file === entry.localPath;
+        });
+        if (!prior) {
+          config.hfModels = [...managedModels(), entry];
+          saveConfig(); registerManaged(); menu();
+        }
+        return success(prior ? 'This model is already in your library.' : 'Local model imported. Select Load to use it.');
+      }
       if (m.type === 'hf_install') {
-        if (!existsSync(managedExecutable())) throw Error('The bundled local runtime is missing from this build.');
         const key = modelKey(m.repo, m.file);
-        const model = await downloadGGUF({ id: m.repo, file: m.file, directory: managedDirectory, token: m.token,
-          signal: managedController.signal, progress: p => emit({ progress: p }) });
-        entry = managedModels().find(x => x.key === key) || { key, repo: m.repo, file: m.file, context: 4096, maxContext: 4096 };
-        entry.bytes = (await fs.stat(model)).size;
-        config.hfModels = [...managedModels().filter(x => x.key !== key), entry];
-        saveConfig(); registerManaged(); panel(); // installed even when the runtime cannot load it
+        entry = managedModels().find(x => x.key === key);
+        let model = entry && entryPath(entry, managedDirectory);
+        if (!model || !await validGGUF(model, entry.bytes)) {
+          const directory = managedDownloadDirectory();
+          const target = modelPath(directory, m.repo, m.file);
+          permittedStorage(directory);
+          if (directory !== managedDirectory) permittedStorage(target);
+          const access = checkRead(target, HOME); if (access.level !== SAFE) throw Error(access.reason);
+          emit({ status: 'Preparing download…', transfer: { file: m.file, path: target } });
+          model = await downloadGGUF({ id: m.repo, file: m.file, directory, token: m.token,
+            signal: managedController.signal, progress: p => emit({ progress: p, transfer: { file: m.file, path: target } }) });
+          entry = { ...entry, key, repo: m.repo, file: m.file, directory, context: entry?.context ?? 4096, maxContext: entry?.maxContext ?? 4096 };
+          entry.bytes = (await fs.stat(model)).size;
+          config.hfModels = [...managedModels().filter(x => x.key !== key), entry];
+          saveConfig(); registerManaged(); menu();
+        }
+        if (!m.load) return success('Download complete. Select Load to use the model.');
       } else {
         entry = managedModels().find(x => x.key === m.key);
-        if (!entry) throw Error('Model not found. Download it first.');
+        if (!entry) throw Error('Model not found. Download or import it first.');
       }
       if (m.type === 'hf_remove') {
         if (managedLlama?.entry.key === entry.key) { await stopManaged(); agent = null; }
-        await fs.rm(modelPath(managedDirectory, entry.repo, entry.file), { force: true });
+        if (!entry.localPath) {
+          const file = entryPath(entry, managedDirectory);
+          if (entry.directory && entry.directory !== managedDirectory) permittedStorage(file);
+          const access = checkRead(file, HOME);
+          if (access.level !== SAFE) throw Error(access.reason);
+          await fs.rm(file, { force: true });
+        }
         config.hfModels = managedModels().filter(x => x.key !== entry.key);
-        // Rebuild the registry without the removed model.
         await syncLocal(); await refreshAuth();
         if (config.model === managedId(entry.key)) { config.model = null; config.provider = null; ensureModel(); }
-        saveConfig(); menu(); return emit({ installed: true, status: 'Model removed.' });
+        saveConfig(); menu(); return success(entry.localPath ? 'Removed from library. Original file kept.' : 'Model removed.');
       }
       await activateManaged(entry, m.type === 'hf_context' ? m.context : entry.context, emit);
-      emit({ installed: true, status: 'Local model ready. You can chat now.' });
+      emit({ done: true, installed: true, status: 'Local model ready. You can chat now.' });
     } finally { managedInstalling = false; managedController = null; panel(); }
-  } catch (e) { emit({ error: String(e.message || e) }); panel(); }
+  } catch (e) { emit({ done: true, error: e.name === 'AbortError' ? 'Download or load cancelled.' : String(e.message || e) }); panel(); }
 }
+

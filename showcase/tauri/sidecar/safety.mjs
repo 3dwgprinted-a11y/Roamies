@@ -171,6 +171,19 @@ export function checkWrite(p, home, { exists = false, own = null } = {}) {
   return { ...verdict(SAFE), path: abs };
 }
 
+// A folder explicitly chosen by the user in the native model picker can be on another drive.
+// This is not an agent write permission; downloaded filenames are restricted by modelPath.
+export function checkModelStorage(p, home) {
+  const access = checkRead(p, home);
+  if (access.level !== SAFE) return access;
+  const all = bothOf(access.path);
+  if (all.some(a => NO_WRITE.some(re => re.test(a) || re.test(rel(a, home))) ||
+      SYSTEM_ROOTS.some(root => a === root || a.startsWith(root + '/')))) {
+    return verdict(BLOCK, 'Choose a normal model storage folder, not a protected system or app folder.');
+  }
+  return verdict(SAFE);
+}
+
 // ---------- shell commands ----------
 
 // Split into simple commands on ; && || | & and newlines, outside quotes. Returns null if quoting is unbalanced.

@@ -593,3 +593,10 @@ body { font-family:system-ui,sans-serif; letter-spacing:normal; }
 .rg-context-popup input { width:100%; accent-color:var(--accent); }
 .rg-model-group { position:relative; display:flex; align-items:center; gap:8px; flex:1; min-width:0; }
 .rg-model-group:hover .rg-context-popup, .rg-model-group:focus-within .rg-context-popup { display:flex; flex-direction:column; gap:9px; }
+/* Show the destination and file controls before the long repository results. */
+.rg-hf-storage { display:flex; flex-direction:column; gap:8px; min-width:0; padding:12px; border:1px solid var(--line); border-radius:10px; }
+.rg-hf-path,.rg-hf-status small { overflow-wrap:anywhere; color:var(--ink-3); }
+.rg-hf-actions { display:flex; flex-wrap:wrap; gap:6px; }
+.rg-hf-status { display:flex; flex-direction:column; gap:5px; }
+.rg-hf-storage select { width:100%; min-width:0; text-overflow:ellipsis; }
+.rg-hf-row { flex-wrap:wrap; }

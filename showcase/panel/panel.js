@@ -469,10 +469,12 @@
     requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; });
     return thread;
   }
-  const hf = { query: '', token: '', repo: '', file: '', models: [], files: [], status: '', busy: false, request: 0, progress: null, context: {} };
+  const hf = { query: '', token: '', repo: '', file: '', models: [], files: [], status: '', busy: false, request: 0, progress: null, transfer: null, cancelable: false, context: {} };
   function hfSend(type, data = {}) {
     if (type === 'hf_cancel') { send({ type }); return; }
-    hf.busy = true; hf.progress = null; hf.status = type === 'hf_search' ? 'Searching Hugging Face…' : type === 'hf_files' ? 'Finding GGUF files…' : 'Working…';
+    hf.busy = true; hf.progress = null; hf.transfer = null; hf.cancelable = ['hf_install','hf_load','hf_context'].includes(type);
+    hf.status = ({ hf_search: 'Searching Hugging Face…', hf_files: 'Finding GGUF files…', hf_install: 'Preparing download…',
+      hf_import: 'Choose a GGUF file in Windows…', hf_choose_folder: 'Choose a download folder in Windows…', hf_open_folder: 'Opening folder…' })[type] || 'Working…';
     if (type === 'hf_search') { hf.repo = ''; hf.file = ''; hf.models = []; hf.files = []; }
     const request = ++hf.request;
     render('hf-status');
@@ -483,10 +485,16 @@
   }
   const hfOpen = () => { ui.tabs.model = 'onpc'; show('model', true); };
   const gb = bytes => Number.isFinite(bytes) ? (bytes/1e9).toFixed(2) + ' GB' : 'Unknown size';
+  const etaLabel = s => Number.isFinite(s) ? (s < 60 ? Math.ceil(s) + ' sec left' : Math.ceil(s/60) + ' min left') : '';
   function hfStatus() {
+    const p = hf.progress;
+    const percent = p?.total ? Math.min(100, Math.floor(p.received / p.total * 100)) : null;
     return el('div', { id: 'hf-status', role: 'status', tabIndex: -1, className: 'rg-hf-status' },
-      hf.progress ? el('progress', { max: hf.progress.total || undefined, value: hf.progress.total ? hf.progress.received : undefined }) : null,
-      el('span', {}, hf.status || (state.managedAvailable === false ? 'Local runtime not found. Use the Windows x64 beta.' : '')));
+      hf.transfer ? el('strong', {}, hf.transfer.file) : null,
+      hf.transfer ? el('small', {}, hf.transfer.path) : null,
+      p ? el('progress', { max: p.total || 1, value: p.total ? p.received : undefined, 'aria-label': 'Download progress' }) : null,
+      p ? el('span', {}, [percent == null ? null : percent + '%', gb(p.received) + (p.total ? ' / ' + gb(p.total) : ''), p.speed > 0 ? (p.speed/1e6).toFixed(1) + ' MB/s' : null, etaLabel(p.eta)].filter(Boolean).join(' · ')) : null,
+      hf.status ? el('span', {}, hf.status) : null);
   }
   function hfControls() {
     const blocked = hf.busy || state.managedBusy || state.busy;
@@ -496,28 +504,48 @@
     const memory = state.hardware?.ram?.freeMiB;
     const vram = Math.max(0, ...(state.hardware?.gpus || []).map(g => g.freeMiB || 0)) * 1048576;
     const memoryHint = f => !f.bytes || !memory ? '' : f.bytes < vram - 2*1073741824 ? ' · likely GPU fit' : f.bytes < (memory-4096)*1048576 ? ' · CPU / RAM' : ' · may exceed free memory';
+    const selected = hf.files.find(f => f.name === hf.file);
     return el('div', { className: 'group rg-hf' },
-      el('h2', {}, 'Installed models'),
-      (state.managedModels || []).length ? (state.managedModels || []).map(m => el('div', { className: 'rg-hf-row' },
-        el('div', {}, el('strong', {}, m.repo.split('/').at(-1)), el('small', {}, m.file + ' · ' + gb(m.bytes) + (state.model?.id === m.id ? ' · Selected' : ''))),
-        el('div', { className: 'row-btns' }, button(m.active && state.model?.id === m.id ? 'Loaded' : 'Load', () => hfSend('hf_load', { key: m.key }), blocked || (m.active && state.model?.id === m.id)), button('Remove', () => {
-          if (window.confirm('Remove this downloaded model from your PC?')) hfSend('hf_remove', { key: m.key });
-        })))) : el('p', { className: 'why' }, 'No models installed yet.'),
       el('h2', {}, 'Hugging Face'),
-      el('p', { className: 'why' }, 'Search any compatible single-file GGUF model. This beta runs local text chat; screen tools and vision are not enabled for these models.'),
       el('div', { className: 'keyform' }, el('span', { className: 'px field' }, field('query', 'Search models (e.g. Qwen, Gemma)')), button('Search', () => hfSend('hf_search', { query: hf.query }))),
+      el('div', { className: 'rg-hf-storage' },
+        el('strong', {}, 'Model download folder'),
+        el('small', { className: 'rg-hf-path' }, state.managedDirectory || 'Default model folder'),
+        el('div', { className: 'rg-hf-actions' },
+          button('Change folder…', () => hfSend('hf_choose_folder'), blocked || !state.managedPicker),
+          button('Open folder', () => hfSend('hf_open_folder')),
+          button('Browse local GGUF…', () => hfSend('hf_import'), blocked || !state.managedPicker)),
+        el('small', {}, 'Import models you already have without copying or downloading them.')),
+      hfStatus(),
+      hf.cancelable && hf.busy ? button('Cancel', () => hfSend('hf_cancel'), false) : null,
       el('details', { open: !!hf.token }, el('summary', {}, 'Access token (optional)'), el('span', { className: 'px field' }, field('token', 'Hugging Face token', 'password'))),
+      hf.repo ? el('div', { className: 'rg-hf-storage', id: 'hf-files-panel', tabIndex: -1 },
+        el('strong', {}, hf.repo),
+        hf.files.length ? el('span', { className: 'px field select' }, el('select', { id: 'hf-file-select', 'aria-label': 'Choose GGUF file', disabled: blocked,
+          on: { change: e => { hf.file = e.target.value; render('hf-file-select'); } } },
+          el('option', { value: '', selected: !hf.file }, 'Choose a GGUF file…'),
+          hf.files.map(f => el('option', { value: f.name, selected: f.name === hf.file }, f.name + ' · ' + gb(f.bytes) + memoryHint(f))))) : null,
+        !hf.files.length && !hf.busy ? el('p', { className: 'why' }, 'No supported single-file GGUF found. Try another repository.') : null,
+        selected ? el('small', { className: 'rg-hf-path' }, selected.name + ' · ' + gb(selected.bytes)) : null,
+        hf.file ? el('div', { className: 'rg-hf-actions' },
+          btn('Download', () => hfSend('hf_install', { repo: hf.repo, file: hf.file }), { kind: 'primary', disabled: blocked, k: 'hf-install' }),
+          button('Download & load', () => hfSend('hf_install', { repo: hf.repo, file: hf.file, load: true }), blocked || state.managedAvailable === false)) : null
+      ) : null,
       hf.models.length ? el('div', { className: 'rg-hf-results', 'aria-label': 'Search results' }, hf.models.map(m =>
-        button(m.id, () => { hf.repo = m.id; hf.file = ''; hf.files = []; hfSend('hf_files', { repo: m.id }); }, blocked, 'hf-repo-' + m.id))) : null,
-      hf.repo ? el('strong', {}, hf.repo) : null,
-      hf.files.length ? el('div', { className: 'rg-hf-results', 'aria-label': 'GGUF files' }, hf.files.map(f => el('button', {
-        className: 'px btn ghost rg-hf-choice', type: 'button', disabled: blocked, 'aria-pressed': String(hf.file === f.name),
-        on: { click: () => { hf.file = f.name; render('hf-install'); } } }, f.name + ' · ' + gb(f.bytes) + memoryHint(f)))) : null,
-      hf.repo && !hf.files.length && !hf.busy ? el('p', { className: 'why' }, 'No supported single-file GGUF found.') : null,
-      hf.file ? el('p', { className: 'why' }, 'Selected: ' + hf.file) : null,
-      hf.file ? button('Download and load', () => hfSend('hf_install', { repo: hf.repo, file: hf.file }), blocked || state.managedAvailable === false, 'hf-install') : null,
-      state.managedBusy ? button('Cancel', () => hfSend('hf_cancel'), false) : null,
-      hfStatus());
+        el('button', { className: 'px btn ghost rg-hf-choice', type: 'button', disabled: blocked, 'aria-pressed': String(hf.repo === m.id),
+          on: { click: () => { hf.repo = m.id; hf.file = ''; hf.files = []; hfSend('hf_files', { repo: m.id }); } } }, m.id + ' · View files'))) : null,
+      el('h2', {}, 'Installed models'),
+      state.managedAvailable === false ? el('p', { className: 'why' }, 'Local runtime not found. You can download models, but loading requires the Windows x64 beta.') : null,
+      (state.managedModels || []).length ? (state.managedModels || []).map(m => el('div', { className: 'rg-hf-row' },
+        el('div', {}, el('strong', {}, m.localPath ? m.file : m.repo.split('/').at(-1)),
+          el('small', {}, m.file + ' · ' + gb(m.bytes) + (state.model?.id === m.id ? ' · Selected' : '') + (m.localPath ? ' · Imported' : '')),
+          el('small', { className: 'rg-hf-path' }, m.path || '')),
+        el('div', { className: 'row-btns rg-hf-actions' }, button(m.active && state.model?.id === m.id ? 'Loaded' : 'Load', () => hfSend('hf_load', { key: m.key }), blocked || state.managedAvailable === false || (m.active && state.model?.id === m.id)),
+          button('Open folder', () => hfSend('hf_open_folder', { key: m.key })),
+          button('Remove', () => {
+            if (window.confirm(m.localPath ? 'Remove from RoamGPT? The original file will be kept.' : 'Remove this downloaded model from your PC?')) hfSend('hf_remove', { key: m.key });
+          })))) : el('p', { className: 'why' }, 'No models installed yet.'),
+      el('p', { className: 'why' }, 'This beta supports single-file GGUF text chat; screen tools and vision are not enabled for local models.'));
   }
   function localContext() {
     const model = (state.managedModels || []).find(m => m.id === state.model?.id);
@@ -1637,13 +1665,21 @@
     else if (m.kind === 'hf_result') {
       if (m.request != null && m.request !== hf.request) return;
       if (m.models) { hf.models = m.models; hf.files = []; hf.repo = ''; }
-      if (m.files) hf.files = m.files;
-      hf.busy = !!m.progress || (!m.installed && !m.error && !!m.status);
+      if (m.files) {
+        hf.files = m.files; hf.repo = m.repo || hf.repo;
+        hf.file = hf.files.length === 1 ? hf.files[0].name : '';
+      }
+      hf.busy = !m.done && !m.error && !m.installed && (!!m.progress || !!m.status);
       hf.progress = m.progress || null;
-      hf.status = m.error || m.status || (m.installed ? 'Local model activated' : m.progress ? gb(m.progress.received) + ' downloaded' + (m.progress.total ? ' / ' + gb(m.progress.total) : '') : m.models?.length === 0 ? 'No matching models found.' : 'Select a model or file');
-      if (m.installed || m.error) { hf.token = ''; if (m.installed) hf.context = {}; }
-      if (tab === 'model' && ui.tabs.model === 'onpc') render('hf-status');
-      else { if (m.error || m.installed) note(hf.status, !!m.error); render(); }
+      if (m.transfer) hf.transfer = m.transfer;
+      hf.status = m.error || m.status || (m.installed ? 'Local model activated' : m.progress ? 'Downloading…' : m.models?.length === 0 ? 'No matching models found.' : m.files ? (m.files.length ? 'Choose a GGUF file to download.' : 'No supported single-file GGUF found.') : 'Select a model to view its files.');
+      if (m.done || m.installed || m.error) { hf.cancelable = false; if (m.installed) hf.context = {}; }
+      if (tab === 'model' && ui.tabs.model === 'onpc') {
+        if (m.files) render('hf-files-panel');
+        else if (m.progress && $('hf-status')) $('hf-status').replaceWith(hfStatus());
+        else render('hf-status');
+      }
+      else { if (m.error || m.installed || m.done && m.status) note(hf.status, !!m.error); render(); }
     }
     else if (m.kind === 'asked') asked(m.id, m.error);
     else if (m.kind === 'note') note(m.text, m.bad, m.copy);
