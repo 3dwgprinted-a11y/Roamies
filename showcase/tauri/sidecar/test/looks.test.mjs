@@ -39,7 +39,7 @@ for (const [, id, label] of looks) assert.ok(guide.includes(`['${id}', '${label}
   }
   assert.ok(actions.every((name) => name === 'wave'));
   react(avatar, { look: avatar.look, status: {}, update: { available: '1.2.3' } }, seen, (line) => lines.push(line));
-  assert.deepEqual(lines, ['Roamies 1.2.3 is here!'], 'update notices still appear');
+  assert.deepEqual(lines, ['JustGPT 1.2.3 is here!'], 'update notices still appear');
   assert.deepEqual(obj(guide, 'LOOK_QUIPS'), said, 'the setup guide shows the spoken greeting');
   const set = side.slice(side.indexOf('function setLook('), side.indexOf('\n}\n', side.indexOf('function setLook(')));
   assert.match(set, /if \(changed && VOICE_ON\(\) && !busy\)/, 'only for a new look, with voice on, and not over a reply');
