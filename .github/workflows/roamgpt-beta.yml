@@ -81,11 +81,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $release = gh api repos/ggml-org/llama.cpp/releases/latest | ConvertFrom-Json
-          if ($LASTEXITCODE) { throw 'Cannot resolve llama.cpp release' }
-          $asset = $release.assets | Where-Object { $_.name -like '*bin-win-cuda-12*-x64.zip' -and $_.name -notlike '*cudart*' } | Select-Object -First 1
-          $dll = $release.assets | Where-Object { $_.name -like '*cudart*win-cuda-12*-x64.zip' } | Select-Object -First 1
-          if (-not $asset -or -not $dll) { throw 'CUDA runtime assets not found' }
+          $releases = gh api 'repos/ggml-org/llama.cpp/releases?per_page=100' | ConvertFrom-Json
+          if ($LASTEXITCODE) { throw 'Cannot resolve llama.cpp releases' }
+          $asset = $null; $dll = $null
+          foreach ($release in $releases) {
+            if ($release.draft -or $release.prerelease) { continue }
+            foreach ($candidate in $release.assets) {
+              if ($candidate.name -match '(?i)win.*cuda[-_]?12(?:[._-]\d+)*.*x64\.zip$' -and $candidate.name -notmatch '(?i)cudart|runtime') {
+                $version = [regex]::Match($candidate.name, '(?i)cuda[-_]?12(?:[._-]\d+)*').Value
+                $matching = $release.assets | Where-Object { $_.name -match '(?i)cudart|runtime' -and $_.name -match '(?i)win.*x64\.zip$' -and $_.name.Contains($version) } | Select-Object -First 1
+                if ($matching) { $asset = $candidate; $dll = $matching; break }
+              }
+            }
+            if ($asset -and $dll) { break }
+          }
+          if (-not $asset -or -not $dll) { throw 'No matching Windows x64 CUDA 12 binary and runtime pair in recent llama.cpp releases' }
+          Write-Host "Using llama.cpp $($release.tag_name): $($asset.name) and $($dll.name)"
           $dest = Join-Path (Get-Location) 'src-tauri/llama-runtime'
           New-Item -ItemType Directory -Force $dest | Out-Null
           foreach ($a in @($asset,$dll)) {
