@@ -655,9 +655,30 @@
     const mood = expression(faceVoice.feel);
     return { 'data-phase': facePhase(), 'data-mood': mood === 'calm' ? faceMood : mood };
   }
+  const facePhrases = {
+    thinking: ['Hmm…','Thinking…','One sec…','Let me see…','Working…','🤔'],
+    listening: ['Listening…','Go ahead…'],
+    speaking: ['Speaking…','Okay!','Aha!','Got it!'],
+    happy: ['Nice!','😂'], sad: ['Sorry!','Oops!']
+  };
+  let bubbleKey = '', bubbleText = '';
+  function faceBubble() {
+    const phase = facePhase(), mood = faceAttributes()['data-mood'];
+    const key = phase !== 'idle' ? phase : ['happy','sad'].includes(mood) ? mood : '';
+    if (key !== bubbleKey) {
+      bubbleKey = key;
+      const choices = facePhrases[key];
+      bubbleText = choices ? choices[Math.floor(Math.random()*choices.length)] : '';
+    }
+    return bubbleText;
+  }
   function refreshFace() {
     const node = $('just-face');
-    if (node && state) for (const [k,v] of Object.entries(faceAttributes())) node.setAttribute(k,v);
+    if (node && state) {
+      for (const [k,v] of Object.entries(faceAttributes())) node.setAttribute(k,v);
+      const bubble = node.querySelector('.jf-bubble');
+      if (bubble) { const text = faceBubble(); if (text) bubble.textContent = text; bubble.dataset.show = String(!!text); }
+    }
   }
   function noticeTurn(first) {
     const row = state.recent?.find(r => r.kind === 'ask' || r.kind === 'reply');
@@ -677,7 +698,9 @@
   }
   function robotFace() {
     const part = (name,...kids) => el('span',{className:'jf-'+name},...kids);
+    const text = faceBubble();
     return el('div',{id:'just-face','aria-hidden':'true',...faceAttributes()},
+      el('span',{className:'jf-bubble','data-show':String(!!text),textContent:text}),
       part('head',part('visor',part('eye left'),part('eye right'),part('mouth'))));
   }
   function home() {

@@ -852,7 +852,9 @@
       ctx.restore();
     };
 
-    const hitBubble = (bb, x, y) => bb && !bb.closing && !bb.ghost && x >= bb.x.x && x <= bb.x.x + bb.w.x && y >= bb.y.x && y <= bb.y.x + bb.h.x;
+    // JustGPT keeps interactive prompts available, but hides legacy cursor captions.
+    const showLegacyBubble = bb => !window.ROAMGPT_NO_MASCOT || !!bb?.input;
+    const hitBubble = (bb, x, y) => showLegacyBubble(bb) && bb && !bb.closing && !bb.ghost && x >= bb.x.x && x <= bb.x.x + bb.w.x && y >= bb.y.x && y <= bb.y.x + bb.h.x;
 
     // Back beside the cursor wherever it is now (they may have moved on meanwhile), else where it was when taken.
     const penHome = () => R.sidebar?.dock?.() ?? (presence.ptr && besideCursor(fol.side < 0 ? 'left' : 'right', presence.ptr)) ?? pen.home ?? [m.x, m.y];
@@ -1363,9 +1365,9 @@
         if (!stage()) return;
         // The tag goes under every bubble, so it can never cover the words or the Allow and Don't allow buttons of the
         // open one, nor sit on one that's fading out (the tag takes its usual spot back as soon as a bubble closes).
-        if (tool) drawTag(ctx, tool);
-        for (const bb of dying) { drawBubble(ctx, bb); drawText(ctx, env, bb); }
-        if (b) { drawBubble(ctx, b); drawText(ctx, env, b); }
+        if (tool && !window.ROAMGPT_NO_MASCOT) drawTag(ctx, tool);
+        for (const bb of dying) if (showLegacyBubble(bb)) { drawBubble(ctx, bb); drawText(ctx, env, bb); }
+        if (b && showLegacyBubble(b)) { drawBubble(ctx, b); drawText(ctx, env, b); }
       },
     };
     return self;

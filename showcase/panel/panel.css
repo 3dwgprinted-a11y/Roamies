@@ -700,3 +700,9 @@ body { font-family:system-ui,sans-serif; letter-spacing:normal; }
 #new-chat, #chat-history button:first-child { text-align:left; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #chat-history .selected, #chat-history button:hover, #new-chat:hover { background:var(--line); }
 .rg-context { display:grid; place-items:center; background:#454545; color:white; box-sizing:border-box; height:38px; padding:0 12px; border-radius:10px; }
+
+/* Small status bubble, anchored to the panel robot. */
+#just-face { position:relative; }
+.jf-bubble { position:absolute; z-index:2; bottom:83%; left:50%; transform:translate(-50%,3px); opacity:0; pointer-events:none; white-space:nowrap; font-size:10px; line-height:1.2; padding:4px 7px; border-radius:9px; color:#eaf4ff; background:#253446; border:1px solid #526071; transition:opacity .18s ease,transform .18s ease; }
+.jf-bubble[data-show="true"] { opacity:1; transform:translate(-50%,0); }
+.jf-bubble::after { content:''; position:absolute; left:50%; bottom:-3px; width:5px; height:5px; background:#253446; border-right:1px solid #526071; border-bottom:1px solid #526071; transform:translateX(-50%) rotate(45deg); }
