@@ -715,7 +715,7 @@
         el('div', { className: 'usage-cards' }, card('Input', tokens(u.input)), card('Output', tokens(u.out)),
           card('Cache hits', tokens(u.cacheRead)), card('Requests', String(u.requests))),
         last ? el('div', { className: 'group' }, el('strong', {}, 'Latest reply'),
-          el('div', { className: 'usage-cards' }, card('Input', String(last.input ?? 0)), card('Output incl. reasoning', String(last.output ?? 0)), card('Cache hits', String(last.cacheRead ?? 0)), card('Elapsed', `${(last.ms / 1000).toFixed(1)}s`))) : null));
+          el('div', { className: 'usage-cards' }, card('Input', String(last.input ?? 0)), card('Output incl. reasoning', String(last.output ?? 0)), card('Reasoning', last.reasoning == null ? 'Not reported' : String(last.reasoning)), card('Cache hits', String(last.cacheRead ?? 0)), card('Elapsed', `${(last.ms / 1000).toFixed(1)}s`))) : null));
   }
   // Local, opt-in archive of the existing activity feed; never send it to a provider.
   const archiveKey = 'roamgpt.activity.v1';
