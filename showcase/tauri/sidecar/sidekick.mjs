@@ -1466,9 +1466,12 @@ process.on('uncaughtException', (e, origin) => {
 // is read at start, so today's cards and the last two weeks survive a restart.
 const USAGE_FILE = path.join(DATA_DIR, 'usage.jsonl');
 const usage = createUsageLog(USAGE_FILE);
+let latestReplyUsage = null;
 function logUsage(rec) {
   usage.record(rec);
+  latestReplyUsage = { input: rec.in, output: rec.out, cacheRead: rec.cacheRead, cacheWrite: rec.cacheWrite, ms: rec.ms, calls: rec.calls };
   menu();
+  panel();
 }
 // usage.jsonl only grows: past ~512 KB keep the last 90 days, rewritten atomically.
 async function pruneUsage() {
@@ -2513,6 +2516,7 @@ function panelState() {
     liveReady: VOICE_OK && voiceReady() && !!config.voice && speech.on,
     recent: activity.recent, recentActivity: config.recentActivity !== false,
     usage: today.requests ? today : null,
+    latestReplyUsage,
     usageHistory: usage.history(14),
     planUsage: oauthOn.get('openai') ? planUsage.snapshot() : null,
     usageTotals: { week: usage.total(7), month: usage.total(30) },
