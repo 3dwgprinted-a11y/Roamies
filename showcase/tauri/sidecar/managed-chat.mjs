@@ -53,7 +53,7 @@ export class ManagedChat {
           if (!data) continue;
           const event = JSON.parse(data);
           if (event.error) throw Error(event.error.message ?? 'Local inference failed.');
-          if (event.usage) usage = { inputTokens: event.usage.prompt_tokens ?? 0, outputTokens: event.usage.completion_tokens ?? 0 };
+          if (event.usage) usage = { inputTokens: event.usage.prompt_tokens ?? 0, outputTokens: event.usage.completion_tokens ?? 0, reasoningTokens: event.usage.completion_tokens_details?.reasoning_tokens ?? null };
           const delta = event.choices?.[0]?.delta;
           if (delta?.reasoning_content) yield { type: 'thinking_delta', text: delta.reasoning_content };
           if (delta?.content) { answer += delta.content; yield { type: 'text_delta', text: delta.content }; }
