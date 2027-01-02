@@ -685,6 +685,7 @@
     const card = (name, value) => el('div', { className: 'usage-card' },
       el('span', { className: 'k', textContent: name }),
       el('span', { className: 'v', textContent: value }));
+    const last = state.latestReplyUsage;
     const days = (state.usageHistory ?? []).slice(-7);
     const max = Math.max(1, ...days.map((d) => d.tokens));
     const week = state.usageTotals?.week, month = state.usageTotals?.month;
@@ -706,13 +707,15 @@
     return el('div', { className: 'usage-group' },
       el('button', { type: 'button', className: 'usage-row', 'data-k': 'tokens', 'aria-expanded': String(usageOpen),
         'aria-controls': 'usage-details', on: { click: toggle } },
-        el('strong', { textContent: 'Tokens' }),
+        el('strong', { textContent: 'Daily tokens' }),
         el('span', { textContent: `${tokens(u.tokens)} ${state.usage ? 'today' : 'in 30 days'}` }),
         el('span', { className: 'usage-week', 'aria-hidden': 'true' }, days.map(day)), icon('down')),
       el('div', { className: 'group', id: 'usage-details', hidden: !usageOpen },
         el('p', { className: 'why', textContent: totals }),
         el('div', { className: 'usage-cards' }, card('Input', tokens(u.input)), card('Output', tokens(u.out)),
-          card('Cache hits', tokens(u.cacheRead)), card('Requests', String(u.requests)))));
+          card('Cache hits', tokens(u.cacheRead)), card('Requests', String(u.requests))),
+        last ? el('div', { className: 'group' }, el('strong', {}, 'Latest reply'),
+          el('div', { className: 'usage-cards' }, card('Input', String(last.input ?? 0)), card('Output incl. reasoning', String(last.output ?? 0)), card('Cache hits', String(last.cacheRead ?? 0)), card('Elapsed', `${(last.ms / 1000).toFixed(1)}s`))) : null));
   }
   // Local, opt-in archive of the existing activity feed; never send it to a provider.
   const archiveKey = 'roamgpt.activity.v1';
