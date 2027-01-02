@@ -65,6 +65,8 @@ test('context is bounded and GPU choice is conservative', () => {
   assert.equal(contextSize('auto', 32000), 8192);
   assert.equal(preferredGpuLayers(3e9, { gpus: [{ freeMiB: 7000 }] }), 99);
   assert.equal(preferredGpuLayers(7e9, { gpus: [{ freeMiB: 7000 }] }), 0);
+  assert.equal(preferredGpuLayers(7e9, { gpus: [{ freeMiB: 7000 }] }, 32), 23);
+  assert.equal(preferredGpuLayers(7e9, { gpus: [] }, 32), 0);
 });
 test('runtime checks exact alias and authenticated readiness before returning', async () => {
   const child = new EventEmitter(); child.exitCode = null; child.kill = () => { child.killed = true; };

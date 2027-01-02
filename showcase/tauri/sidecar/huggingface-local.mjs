@@ -30,7 +30,7 @@ function candidate(name) {
 }
 // Inspect the beginning only. Large tokenizer tables follow the architecture fields.
 const probeSize = 65536;
-function standalone(b, size) {
+function standalone(b, size, metadata = null) {
   if (b.length < 24 || b.toString('ascii',0,4) !== 'GGUF' || ![2,3].includes(b.readUInt32LE(4))) return false;
   const tensors = Number(b.readBigUInt64LE(8));
   if (!tensors || tensors * 32 > size) return false;
@@ -59,6 +59,7 @@ function standalone(b, size) {
       if (key.endsWith('.block_count') && (!arch || key === arch + '.block_count')) blocks = value;
     }
   } catch { return false; }
+  if (metadata) metadata.blocks = blocks;
   return typeof arch === 'string' && !/clip|bert|projector|vision|audio|vocab|draft|mtp/i.test(arch)
     && blocks > 0 && tensors >= blocks * 2;
 }
@@ -113,7 +114,7 @@ export async function modelFiles(id, token, signal, fetcher = fetch) {
   if (!verified.length && failure) throw failure;
   return verified;
 }
-export async function validGGUF(file, bytes = null, explain = false) {
+export async function validGGUF(file, bytes = null, explain = false, metadata = null) {
   const fail = message => { if (explain) throw Error(message); return false; };
   let fd;
   try {
@@ -123,7 +124,7 @@ export async function validGGUF(file, bytes = null, explain = false) {
     fd = await open(file, 'r');
     const b = Buffer.alloc(probeSize);
     const {bytesRead} = await fd.read(b,0,b.length,0);
-    return standalone(b.subarray(0,bytesRead),info.size) || fail('Unsupported GGUF. Choose a standalone model with weights.');
+    return standalone(b.subarray(0,bytesRead),info.size,metadata) || fail('Unsupported GGUF. Choose a standalone model with weights.');
   } catch (e) {
     if (explain && !e.code) throw e;
     return fail(e.code === 'ENOENT' ? 'Model file missing. Check its folder or download again.' : 'Cannot read model file. Check drive access and permissions.');
@@ -175,8 +176,12 @@ export function contextSize(requested, maximum = 4096) {
   const value = auto ? Math.min(max, 8192) : Number(requested ?? min);
   return Math.max(min, Math.min(max, Number.isFinite(value) ? Math.round(value) : min));
 }
-export function preferredGpuLayers(bytes, hardware) {
-  return hardware?.gpus?.some(g => (g.freeMiB ?? 0) * 1048576 > bytes + 2 * 1073741824) ? 99 : 0;
+export function preferredGpuLayers(bytes, hardware, blocks = 0) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return 0;
+  const free = Math.max(0, ...(hardware?.gpus ?? []).map(g => Number(g.freeMiB) || 0));
+  const budget = Math.max(0, free * 1048576 - 2 * 1073741824);
+  if (budget > bytes) return 99;
+  return Math.max(0, Math.min(blocks, Math.floor(blocks * budget / bytes)));
 }
 async function freePort() {
   const s = createServer();

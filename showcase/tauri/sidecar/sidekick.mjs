@@ -3436,7 +3436,8 @@ async function activateManaged(entry, requested = entry.context, report = () => 
   const model = entryPath(entry, managedDirectory), executable = managedExecutable();
   const access = checkRead(model, HOME); if (access.level !== SAFE) throw Error(access.reason);
   if (!existsSync(executable)) throw Error('The bundled llama.cpp runtime is missing. Install the Windows x64 JustGPT beta.');
-  await validGGUF(model, entry.bytes, true);
+  const metadata = {};
+  await validGGUF(model, entry.bytes, true, metadata);
   if (busy) throw Error('Wait for the current reply to finish.');
   const context = contextSize(requested, entry.maxContext);
   if (managedLlama?.entry.key === entry.key && managedLlama.context === context && managedLlama.child.exitCode == null && !managedLlama.child.signalCode) {
@@ -3445,7 +3446,7 @@ async function activateManaged(entry, requested = entry.context, report = () => 
   if (managedLlama) await stopManaged();
   agent = null;
   const hw = await hardwareSnapshot();
-  const gpuLayers = preferredGpuLayers(entry.bytes, hw);
+  const gpuLayers = preferredGpuLayers(entry.bytes, hw, metadata.blocks);
   const opts = { executable, model, alias: entry.key, context, gpuLayers, signal: managedController?.signal };
   report({ status: 'Loading local model…' });
   let run;
