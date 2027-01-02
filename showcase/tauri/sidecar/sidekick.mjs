@@ -3463,6 +3463,7 @@ async function activateManaged(entry, requested = entry.context, report = () => 
   config.provider = 'local'; config.model = managedId(entry.key);
   config.lastModels = { ...config.lastModels, local: config.model };
   saveConfig(); registerManaged(); menu();
+  panelNote('✓ Model fully loaded — ready to chat.');
 }
 async function managedHF(m) {
   const emit = data => send({ type: 'panel', msg: { kind: 'hf_result', request: m.request, ...data } });
