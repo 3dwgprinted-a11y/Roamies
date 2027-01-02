@@ -34,10 +34,10 @@ export class ManagedChat {
   async *prompt(content) {
     const text = messageText(content);
     this.messages.push({ role: 'user', content: text });
-    const system = 'You are RoamGPT, a helpful local AI assistant. Answer directly and honestly. You can chat, but cannot see the desktop, access files, use tools or perform actions in this local chat mode.';
+    const system = 'You are JustGPT, a helpful local chat assistant. Answer directly and honestly. You have no desktop, file or tool access in this mode.';
     const res = await this.fetcher(this.baseUrl + '/chat/completions', {
       method: 'POST', signal: this.signal, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + this.key },
-      body: JSON.stringify({ model: this.alias, messages: localMessages(this.messages, this.context, system), max_tokens: Math.min(1024, Math.floor(this.context / 4)), stream: true, stream_options: { include_usage: true } }),
+      body: JSON.stringify({ model: this.alias, messages: localMessages(this.messages, this.context, system), max_tokens: Math.min(1024, Math.floor(this.context / 4)), chat_template_kwargs: { enable_thinking: false }, stream: true, stream_options: { include_usage: true } }),
     });
     if (!res.ok || !res.body) throw Error('Local model could not answer (HTTP ' + res.status + ').');
     let pending = '', answer = '', usage = {}, done = false;
