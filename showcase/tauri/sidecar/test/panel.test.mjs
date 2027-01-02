@@ -58,6 +58,12 @@ const type = text => {
 };
 const submit = () => $('.ask-box').dispatchEvent(new window.Event('submit', { cancelable: true }));
 const requests = () => timers.filter(t => t.delay === 150).length;
+refresh({ chats:[{id:'a',title:'First chat'}], chatId:'a', chatRows:[{kind:'ask',text:'Only in A'}] });
+assert.equal($('#chat-history .selected button').textContent,'First chat');
+assert.match($('.rg-thread').textContent,/Only in A/);
+refresh({ chatId:'b', chatRows:[], recent:[{kind:'ask',text:'Only in A'}] });
+assert.doesNotMatch($('.rg-thread').textContent,/Only in A/);
+assert.equal($('.quick'),null);
 type('   ');
 submit();
 assert.equal(requests(), 0);
@@ -68,7 +74,8 @@ assert.equal($('#activity'), null, 'activity is not on Home');
 refresh({ busy: true });
 assert.equal(document.activeElement, $('#question'));
 assert.equal($('#question'), composing, 'live refresh keeps the composing input mounted');
-assert.equal($('.ask-box button').disabled, true, 'controls still reflect the live state');
+assert.equal($('.ask-box button').getAttribute('aria-label'), 'Stop reply');
+assert.equal($('.ask-box button').disabled, false);
 assert.equal($('#question').selectionStart, 2);
 assert.equal($('.rg-voice').disabled, true, 'cannot start voice during a reply');
 refresh({ liveActive: true, busy: true });
@@ -87,7 +94,8 @@ refresh({ busy: true });
 assert.equal($('#activity').scrollTop, 53);
 $('#nav-home').click();
 assert.equal($('#question').value, 'my draft');
-assert.equal($('.ask-box button').disabled, true, 'navigation preserves the busy submission guard');
+assert.equal($('.ask-box button').getAttribute('aria-label'), 'Stop reply');
+assert.equal($('.ask-box button').disabled, false);
 submit();
 assert.equal(requests(), 0);
 refresh({ status: { state: 'off', text: 'Not signed in' }, model: null });
@@ -224,7 +232,7 @@ const replies = [], queued = [];
 const shell = {
   busy: false, queued: 0, managedInstalling: false, loggingIn: null, onboarding: false, barAsk: null,
   send: m => replies.push(m.msg), ensureModel: () => true, whereNow: noop,
-  enqueue: text => queued.push(text), openPanel: noop, frontSoon: null,
+  enqueue: text => queued.push(text), openPanel: noop, panel: noop, frontSoon: null,
 };
 const ask = vm.runInNewContext(`(${handler})`, shell);
 for (const text of [null, ' ', 'a'.repeat(2001)]) ask({ id: 1, text });

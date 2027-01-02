@@ -68,15 +68,24 @@ export function newSession(provider, model) {
   return { version: 1, id: `${stamp(now)}-${randomBytes(3).toString('hex')}`, startedAt: now.getTime(), lastActiveAt: now.getTime(), provider, model, messages: [] };
 }
 
+export async function listSessions() {
+  let names;
+  try { names = await fs.readdir(SESSIONS); } catch { return []; }
+  return names.filter(n => SESSION_FILE.test(n)).map(n => readSession(n.slice(0,-5)))
+    .filter(Boolean).sort((a,b) => b.lastActiveAt - a.lastActiveAt);
+}
+export function readSession(id) {
+  if (!SESSION_FILE.test(id + '.json')) return null;
+  const s = readJson(path.join(SESSIONS, id + '.json'));
+  return s?.id === id && s.version === 1 && Array.isArray(s.messages) && s.kind !== 'intro' ? s : null;
+}
+export async function deleteSession(id) {
+  if (!SESSION_FILE.test(id + '.json')) throw new Error('Invalid session');
+  await flushWrites();
+  for (const ext of ['.folded.jsonl', '.json']) await fs.rm(path.join(SESSIONS, id + ext), { force: true });
+}
 export async function loadLatestSession() {
-  let names = [];
-  try { names = (await fs.readdir(SESSIONS)).filter((n) => SESSION_FILE.test(n)).sort().reverse(); } catch { return null; }
-  for (const n of names.slice(0, 5)) {
-    const s = readJson(path.join(SESSIONS, n));
-    // A Get to Know Me chat is its own conversation: the one from before it carries on.
-    if (s?.version === 1 && Array.isArray(s.messages) && s.kind !== 'intro') return s;
-  }
-  return null;
+  return (await listSessions())[0] ?? null;
 }
 
 export const saveSession = (s) => (s?.messages.length ? writeJson(path.join(SESSIONS, `${s.id}.json`), s) : Promise.resolve());

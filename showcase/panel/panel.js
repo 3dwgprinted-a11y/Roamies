@@ -471,7 +471,7 @@
   }
   function submitQuestion(e) {
     e.preventDefault();
-    if (state.busy || state.managedBusy || pending) return;
+    if (state.busy || state.generating || state.managedBusy || pending) return;
     const text = question.trim();
     if (!text) return $('question').focus();
     if (state.status.state === 'off') return show('model', true);
@@ -482,9 +482,34 @@
       .catch(() => asked(id, 'Could not send your question. Try again.'));
   }
   let liveChat = null;
+  function renderHistory() {
+    const host = $('chat-history');
+    if (!host) return;
+    const disabled = !!(state.busy || state.generating || state.managedBusy);
+    const open = id => {
+      liveChat = null;
+      send({type:'history', action:id ? 'open' : 'new', id});
+      show('home', true);
+    };
+    $('new-chat').disabled = disabled;
+    $('new-chat').onclick = () => open(null);
+    host.replaceChildren(...(state.chats || []).map(({id,title}) => {
+      const button = (label, hint, click) => el('button', { type:'button', disabled, title:hint,
+        'aria-label':hint, textContent:label, on:{click} });
+      return el('div', {className:id === state.chatId ? 'selected' : ''},
+        button(title,title,() => open(id)),
+        button('✎','Rename '+title,() => {
+          const name = window.prompt('Rename chat',title);
+          if (name?.trim()) send({type:'history',action:'rename',id,title:name});
+        }),
+        button('×','Delete '+title,() => {
+          if (window.confirm('Delete chat “'+title+'” from saved chats?')) send({type:'history',action:'delete',id});
+        }));
+    }));
+  }
   function chatThread() {
     const saved = localStorage.getItem('roamgpt.saveActivity') === 'yes';
-    const rows = (saved ? archiveActivity() : (state.recent || [])).filter(r => r.kind === 'ask' || r.kind === 'reply').slice().reverse();
+    const rows = state.chatRows ?? (saved ? archiveActivity() : (state.recent || [])).filter(r => r.kind === 'ask' || r.kind === 'reply').slice().reverse();
     const thread = el('div', { role: 'log', 'aria-label': 'Conversation', className: 'rg-thread' });
     Object.assign(thread.style, { display: 'flex', flexDirection: 'column', gap: '12px', overflowY: 'auto', maxHeight: '48vh', padding: '12px 4px' });
     for (const row of rows) {
@@ -496,7 +521,7 @@
       thread.append(author, bubble);
     }
     if (liveChat !== null) {
-      const bubble = el('div', { dir: 'auto', textContent: liveChat || 'Thinking…' });
+      const bubble = el('div', { className:'streaming', dir: 'auto', textContent: liveChat || 'Thinking…' });
       Object.assign(bubble.style, { alignSelf: 'flex-start', maxWidth: '85%', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', padding: '10px 14px', borderRadius: '16px', background: 'rgba(128,128,128,.12)' });
       thread.append(bubble);
     }
@@ -656,9 +681,8 @@
       part('head',part('visor',part('eye left'),part('eye right'),part('mouth'))));
   }
   function home() {
-    const mac = state.os === 'mac', disabled = state.busy || state.managedBusy || !!pending;
-    const quick = (name, label, id = name, away = true, off = false) =>
-      el('button', { type: 'button', 'data-k': id, disabled: off, on: { click: () => act(id, away) } }, icon(name), label);
+    const stopping = state.busy || state.generating || !!pending;
+    const disabled = !!state.managedBusy;
     const input = el('input', { id: 'question', value: question, autocomplete: 'off', maxLength: 2000, dir: 'auto',
       placeholder: state.busy ? state.status.text : `Ask ${state.name}…`, 'aria-label': `Ask ${state.name}`,
       on: { input: (e) => { question = e.target.value; } } });
@@ -667,13 +691,11 @@
       el('div', { className: 'composer' }, robotFace(),
         el('form', { className: 'ask-box', on: { submit: submitQuestion } }, input,
           state.askKeys && !state.busy ? el('kbd', { textContent: state.askKeys, title: 'Tap anywhere to ask' }) : null,
+          stopping ? el('button', { className:'px btn primary', type:'button', 'data-k':'stop',
+            'aria-label':'Stop reply', title:'Stop reply', on:{click:() => act('stop')} }, '■') :
           el('button', { className: 'px btn primary', type: 'submit', 'data-k': 'send', disabled,
             'aria-label': state.status.state === 'off' ? 'Sign in to ask' : 'Send question' }, icon('send'))),
-        composerControls(),
-        el('div', { className: 'quick' },
-          (state.snap ?? mac) ? quick('snap', 'Ask about an area') : null,
-          quick('list', 'Show list'),
-          state.busy ? quick('stop', 'Stop', 'stop', false) : quick('plus', 'New chat', 'new', false, !state.canNew))),
+        composerControls()),
       usageGroup(),
     ];
   }
@@ -1534,7 +1556,7 @@
         node.after(...siblings);
       };
       updateAfter(active, ...Array.from(form.children).slice(1));
-      updateAfter(active.parentElement, composer.querySelector('.rg-composer-controls'), composer.querySelector('.quick'));
+      updateAfter(active.parentElement, composer.querySelector('.rg-composer-controls'));
       updateAfter(mounted, ...content.slice(composerIndex + 1));
     } else pane.replaceChildren(...(paged ? [scroller, footer].filter(Boolean) : content));
     keepGone();
@@ -1701,11 +1723,16 @@
       else if (e.type === 'text') liveChat = (liveChat || '') + (e.text || '');
       else if (e.type === 'error') liveChat = e.message || 'Reply failed.';
       else if (e.type === 'done') liveChat = null;
-      if (tab === 'home') render();
+      const thread = document.querySelector('.rg-thread');
+      if (tab === 'home' && e.type === 'text' && thread?.querySelector('.streaming')) {
+        thread.querySelector('.streaming').textContent = liveChat;
+        thread.scrollTop = thread.scrollHeight;
+      } else if (tab === 'home') render();
       return;
     }
     if (m.kind === 'state') {
       const first = !state; state = m.state;
+      renderHistory();
       faceVoice = state.faceVoice || {};
       noticeTurn(first);
       refreshFace();

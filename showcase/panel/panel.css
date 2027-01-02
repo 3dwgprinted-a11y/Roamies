@@ -690,3 +690,13 @@ body { font-family:system-ui,sans-serif; letter-spacing:normal; }
 @media (prefers-reduced-motion:reduce) {
   #just-face, #just-face * { animation:none!important; transition:none!important; }
 }
+
+.side { overflow-y:auto; }
+.side .nav { flex:none; }
+.side .nav > li { flex:none; height:32px; }
+#chat-history { flex:0 0 auto; }
+#chat-history > div { display:flex; align-items:center; border-radius:8px; }
+#new-chat, #chat-history button { background:transparent; border:0; color:inherit; cursor:pointer; font:inherit; padding:6px; border-radius:8px; }
+#new-chat, #chat-history button:first-child { text-align:left; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#chat-history .selected, #chat-history button:hover, #new-chat:hover { background:var(--line); }
+.rg-context { display:grid; place-items:center; background:#454545; color:white; box-sizing:border-box; height:38px; padding:0 12px; border-radius:10px; }

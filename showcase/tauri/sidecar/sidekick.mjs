@@ -31,7 +31,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import {
   addFact, applySynced, syncSnapshot, DIR as STORE_DIR, repeatLabel, startOfDay, applyFold, approxTokens, archiveFolded, clearFacts, clearFinished, compactTrigger, fitContext, flushWrites, forgetFact, isSummary, listItems, listFacts, nextDue, pickFacts, planFold,
-  touchFacts, forDisk, forProvider, isUserRequest, loadLatestSession, newSession, openCommitments, pruneSessions, readJson, saveSession, takeDueReminders, updateCommitment, writeJson,
+  touchFacts, forDisk, forProvider, isUserRequest, listSessions, readSession, deleteSession, newSession, openCommitments, pruneSessions, readJson, saveSession, takeDueReminders, updateCommitment, writeJson,
 } from './store.mjs';
 import { feedbackOf, foldInput, rateTarget, foldPrompt, lessonInput, lessonPrompt, memoryInput, memoryPrompt, oneShot, parseBrain, parseLesson, parseSkill, shouldLearn, skillInput, skillPrompt, soundsWrong, transcript } from './brain.mjs';
 import { briefNote } from './brief.mjs';
@@ -1008,7 +1008,50 @@ let agentStale = false;
 let session = null;
 // The last conversation: it carries on until New conversation (old turns are folded into a summary, not cut off).
 // Requests (and reminders due at launch) wait for it, so they continue it instead of starting a new one.
-const resumed = loadLatestSession().then((s) => { if (s && !session) session = s; }).catch((e) => console.error('resume', e));
+const chats = new Map();
+let stopEpoch = 0;
+function rowsFor(s) {
+  return (s?.messages || []).flatMap(m => {
+    const mine = isUserRequest(m);
+    if (!mine && m.role !== 'assistant') return [];
+    let text = typeof m.content === 'string' ? m.content :
+      (m.content || []).filter(p => p.type === 'text').map(p => p.text).join('\n');
+    if (mine) text = text.replace(/^\[[^\]]+\] /, '').replace(/\n\((?:Attached: the area|They asked for an agent:)[^]*$/, '');
+    return text.trim() ? [{ kind: mine ? 'ask' : 'reply', text }] : [];
+  });
+}
+function indexChat(s) {
+  if (!s || s.kind === 'intro' || !s.messages.length) return;
+  const title = s.title || rowsFor(s).find(r => r.kind === 'ask')?.text.slice(0,70) || 'Conversation';
+  chats.set(s.id, { id: s.id, title, at: s.lastActiveAt });
+}
+const resumed = listSessions().then(all => {
+  all.forEach(indexChat);
+  session ??= all[0] ?? null;
+}).catch(e => console.error('resume', e));
+
+function historyAction({ action, id, title }) {
+  if (busy || queued || managedInstalling || intro) return panelNote('Finish the current reply first.', true);
+  running = running.then(async () => {
+    await resumed;
+    const target = action === 'new' ? null : chats.has(id) && (session?.id === id ? session : readSession(id));
+    if (action !== 'new' && !target) return;
+    if (action === 'rename') {
+      if (typeof title !== 'string' || !title.trim()) return;
+      target.title = title.trim().slice(0,80);
+      await saveSession(target); indexChat(target); return;
+    }
+    if (action === 'delete') {
+      await deleteSession(id); chats.delete(id);
+      if (session?.id !== id) return;
+    } else if (!['open','new'].includes(action)) return;
+    speech.stop(); dropLearn(); routeBack();
+    ccResume = stickyPick = retryInfo = latestReplyUsage = null;
+    stickyUntil = 0; lastReply = ''; turnWords = '';
+    freshSession(null);
+    if (action === 'open') session = target;
+  }).catch(e => { console.error('history', e); panelNote('Could not change chat.', true); }).finally(() => menu());
+}
 const BUDGET_CAP = 120_000;
 // Tokens per request: kept tight for a quick reply out loud. The ChatGPT plan has its own windows (accountId).
 let credsAccountId;
@@ -1126,8 +1169,9 @@ let queued = 0;
 function enqueue(text, { interrupt = false, image = null, note = '', byVoice = false, listenAfter = false, news = null } = {}) {
   if (interrupt && busy) interruptQuietly('new request');
   queued++;
-  running = running.then(() => prompt(text, image, note, byVoice, news, listenAfter)).catch((e) => console.error('prompt', e))
-    .finally(() => { if (--queued === 0) maybeCompact(); });
+  const epoch = stopEpoch;
+  running = running.then(() => epoch === stopEpoch && prompt(text, image, note, byVoice, news, listenAfter)).catch((e) => console.error('prompt', e))
+    .finally(() => { if (--queued === 0) { maybeCompact(); panel(); } });
   return running;
 }
 // The welcome tour: job tickets for what it can do and a medal for their goal, spoken when replies are.
@@ -1228,6 +1272,7 @@ const syncSession = () => {
   if (!session || !agent) return;
   session.messages = forDisk(withoutLive(agent.getMessages()));
   session.lastActiveAt = Date.now();
+  indexChat(session);
   if (pendingFold?.session === session) applyPendingFold(); else saveSession(session);
 };
 
@@ -1616,7 +1661,9 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
   if (retrying) { retryInfo = retrying; if (session?.messages?.at(-1)?.role === 'user') session.messages.pop(); agent = null; }
   const handoff = routeForTurn(turnWords || '(system)');
   if (retrying) retryInfo = null;
+  const epoch = stopEpoch;
   const notReady = await readyAgent();
+  if (epoch !== stopEpoch) { desk.started(news); return; }
   // Told once its turn starts, however it goes: the corner and the live state still have the result, so no retries.
   desk.started(news);
   if (notReady) { endLive('not ready'); if (isManaged(config.model)) panelNote(notReady, true); return say(notReady, 'concerned'); }
@@ -2515,6 +2562,9 @@ function panelState() {
     hardware, managedDirectory: managedDownloadDirectory(), managedPicker: process.platform === 'win32', managedModels: managedModels().map(m => ({ ...m, path: entryPath(m, managedDirectory), id: managedId(m.key), active: managedLlama?.entry.key === m.key && managedLlama?.child.exitCode == null })),
     managedBusy: managedInstalling, managedAvailable: existsSync(managedExecutable()), liveActive: live.on, faceVoice: {...faceVoice},
     liveReady: VOICE_OK && voiceReady() && !!config.voice && speech.on,
+    generating: queued > 0, chatId: session?.id,
+    chats: config.recentActivity === false ? [] : [...chats.values()].sort((a,b) => b.at - a.at),
+    chatRows: [...(config.recentActivity === false ? [] : rowsFor(session)), ...(busy && turnWords ? [{ kind:'ask', text:turnWords }] : [])],
     recent: activity.recent, recentActivity: config.recentActivity !== false,
     usage: today.requests ? today : null,
     latestReplyUsage,
@@ -2697,8 +2747,7 @@ function panelAsk({ id, text }) {
   if (busy || queued || managedInstalling || loggingIn || onboarding || barAsk) return reply('Still busy. Try again in a moment.');
   if (!ensureModel()) { openPanel('model'); return reply('Sign in to an AI provider, then try again.'); }
   frontSoon = { at: Date.now(), p: whereNow() };
-  enqueue(text.trim());
-  reply(null);
+  enqueue(text.trim()); panel(); reply(null);
 }
 async function typeToAsk({ interrupt = false, value = '' } = {}) {
   warmUp();
@@ -2719,7 +2768,7 @@ function onWriteTap() {
 async function onMenu(id, via) {
   if (id === 'show') send({ type: 'panel_show' });
   else if (id === 'ask') await typeToAsk();
-  else if (id === 'stop') { endLive(via === 'esc' ? 'esc' : 'stop'); const cancelled = busy; if (busy) logLine('stopped', { by: via === 'esc' ? 'esc' : 'stop' }); endIntro(); controller?.abort(); speech.stop(); ink.stop(cancelled); holdWake(false); }
+  else if (id === 'stop') { stopEpoch++; if (queued && !busy) managedController?.abort(); endLive(via === 'esc' ? 'esc' : 'stop'); const cancelled = busy; if (busy) logLine('stopped', { by: via === 'esc' ? 'esc' : 'stop' }); endIntro(); controller?.abort(); speech.stop(); ink.stop(cancelled); holdWake(false); }
   else if (id === 'live-toggle') {
     if (live.on) { autoTurn = null; endLive('panel'); send({ type: 'listen_cancel' }); if (busy) controller?.abort(); speech.stop(); return; }
     if (busy || queued || managedInstalling) return panelNote('Wait for the current reply before starting voice chat.', true);
@@ -2730,8 +2779,7 @@ async function onMenu(id, via) {
   }
   else if (id === 'new') {
     endIntro();
-    freshSession('new'); menu();
-    say('Fresh start. What are we doing?', 'happy');
+    historyAction({ action: 'new' });
   } else if (id.startsWith('forget:')) { await forgetFact(id.slice(7)); menu(); }
   else if (id === 'panel') send({ type: 'panel_show' });
   else if (id === 'quit') send({ type: 'quit' });
@@ -3183,6 +3231,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   try { m = JSON.parse(line); } catch { return; }
   if (m.type === 'menu') onMenu(m.id, m.via).catch((e) => console.error('menu', e));
   else if (['hf_search','hf_files','hf_install','hf_load','hf_remove','hf_context','hf_cancel','hf_import','hf_choose_folder','hf_open_folder'].includes(m.type)) void managedHF(m);
+  else if (m.type === 'history') historyAction(m);
   else if (m.type === 'panel_ask') panelAsk(m);
   else if (m.type === 'panel_open') { panelOpen = true; panelAt = Date.now(); logLine('panel_open', {}); if (VOICE_OK) send({ type: 'voice_mics' }); Promise.all([refreshAuth(), signedIn.get('local') && syncLocal(), tts().local && speech.checkLocal()]).catch(() => {}).finally(() => { refreshPlan(); panel(); refreshCatalogs(); }); }
   else if (m.type === 'diagnostics') { shellInfo?.(m); shellInfo = null; }
