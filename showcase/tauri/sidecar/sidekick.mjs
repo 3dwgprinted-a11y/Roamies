@@ -1469,7 +1469,7 @@ const usage = createUsageLog(USAGE_FILE);
 let latestReplyUsage = null;
 function logUsage(rec) {
   usage.record(rec);
-  latestReplyUsage = { input: rec.in, output: rec.out, cacheRead: rec.cacheRead, cacheWrite: rec.cacheWrite, ms: rec.ms, calls: rec.calls };
+  latestReplyUsage = { input: rec.in, output: rec.out, reasoning: rec.reasoning ?? null, cacheRead: rec.cacheRead, cacheWrite: rec.cacheWrite, ms: rec.ms, calls: rec.calls };
   menu();
   panel();
 }
@@ -1733,6 +1733,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
         const seen = (u.inputTokens ?? 0) + (u.cacheRead ?? 0) + (u.cacheWrite ?? 0);
         if (seen) lastInput = { session: session?.id, tokens: seen, measured: true };
         use.calls++; use.in += u.inputTokens ?? 0; use.cacheRead += u.cacheRead ?? 0; use.cacheWrite += u.cacheWrite ?? 0; use.out += u.outputTokens ?? 0;
+         if (Number.isFinite(u.reasoningTokens)) use.reasoning = (use.reasoning ?? 0) + u.reasoningTokens;
         if (process.env.ROAMIES_USAGE) console.error(`[usage] in=${u.inputTokens ?? '?'} cacheRead=${u.cacheRead ?? 0} cacheWrite=${u.cacheWrite ?? 0} out=${u.outputTokens ?? '?'}`);
       }
       else if (e.type === 'thinking_delta') ui({ kind: 'agent', e: { type: 'thinking', text: e.text } });
