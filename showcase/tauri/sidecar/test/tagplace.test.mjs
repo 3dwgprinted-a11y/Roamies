@@ -120,8 +120,17 @@ for (const side of ['right', 'left']) {
   assert.match(tagBox, /tagPlace\(\{ w, h: TAG_H \}, \{ x: b\?\.ax \?\? m\.x, y: b\?\.ay \?\? m\.y, r: k\.R \}/, 'tagBox places it from the bubble\'s anchor');
   assert.match(tagBox, /b\?\.tagSpot\);\s*if \(b\) b\.tagSpot = g\.spot;/, 'and remembers its spot on the bubble');
   const over = src.slice(src.indexOf('over: (ctx, env) => {'), src.indexOf('return self;'));
+  assert.match(over, /if \(tool && !window\.ROAMGPT_NO_MASCOT\) drawTag/);
+  const predicate = src.match(/const showLegacyBubble = (.*);/);
+  assert.ok(predicate, 'legacy bubble visibility predicate exists');
+  for (const disabled of [false, true]) {
+    const visible = vm.runInNewContext(predicate[1], { window: { ROAMGPT_NO_MASCOT: disabled } });
+    assert.equal(visible({}), !disabled, 'ordinary cursor caption follows mascot setting');
+    assert.equal(visible({ input: {} }), true, 'interactive prompt remains visible');
+  }
+  assert.match(src, /const hitBubble = \(bb, x, y\) => showLegacyBubble\(bb\)/);
   const at = (s) => { const i = over.indexOf(s); assert.ok(i > 0, `over draws ${s}`); return i; };
-  assert.ok(at('drawTag(ctx, tool)') < at('if (b) { drawBubble(ctx, b)'), 'the open bubble is drawn over the tag');
-  assert.ok(at('drawTag(ctx, tool)') < at('for (const bb of dying) { drawBubble(ctx, bb)'), 'and so is a bubble fading out');
+  assert.ok(at('drawTag(ctx, tool)') < at('if (b && showLegacyBubble(b)) { drawBubble(ctx, b)'), 'the open bubble is drawn over the tag');
+  assert.ok(at('drawTag(ctx, tool)') < at('for (const bb of dying) if (showLegacyBubble(bb)) { drawBubble(ctx, bb)'), 'and so is a bubble fading out');
 }
 console.log('tag place tests: passed');
